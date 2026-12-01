@@ -1,0 +1,12 @@
+# Dependencies
+/node_modules/
+
+# Build output
+/dist/
+*.tsbuildinfo
+
+# Packaged Foxglove extensions
+*.foxe
+
+# Local artifacts
+.DS_Store
