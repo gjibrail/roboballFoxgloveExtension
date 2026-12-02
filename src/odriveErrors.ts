@@ -26,6 +26,168 @@ export const odriveErrors = [
 
 export const odriveErrorOptions = [{ value: 0, label: "NONE" }, ...odriveErrors];
 
+export type FaultRow = {
+  faultKey: string;
+  label: string;
+  value: string;
+  field?: string;
+  unit?: string;
+  fullWidth?: boolean;
+  alert?: boolean;
+  caution?: boolean;
+  suberror?: boolean;
+  latchable?: boolean;
+  description?: string;
+};
+
+export type FaultHistory = {
+  source: string;
+  rows: FaultRow[];
+  lastDisarm?: number;
+  nextDetailId: number;
+  detailRequest?: { id: number; reason: number; complete: boolean };
+};
+
+export function newFaultHistory(source: string): FaultHistory {
+  return { source, rows: [], nextDetailId: 0 };
+}
+
+export function observeFaultStatus(
+  history: FaultHistory,
+  activeErrors: unknown,
+  disarmReason: unknown,
+): FaultHistory {
+  let { rows, lastDisarm, nextDetailId, detailRequest } = history;
+  if (isErrorMask(activeErrors) && activeErrors !== 0) {
+    rows = mergeLatchedFaultRows(
+      rows,
+      describeODriveErrors(activeErrors).map((error) => ({
+        faultKey: `odrive:${error}`,
+        label: "",
+        value: error,
+        fullWidth: true,
+        alert: true,
+      })),
+    );
+  }
+  if (isErrorMask(disarmReason) && disarmReason !== lastDisarm) {
+    if (detailRequest && !detailRequest.complete) {
+      rows = mergeLatchedFaultRows(rows, [
+        {
+          faultKey: "disarm-detail:MISSING ESTIMATE",
+          label: "",
+          value: "LAST DISARM DETAIL UNAVAILABLE",
+          description: "The last disarm changed before its detail could be read.",
+          fullWidth: true,
+          suberror: true,
+        },
+      ]);
+    }
+    lastDisarm = disarmReason;
+    detailRequest = undefined;
+    if (disarmReason !== 0) {
+      rows = mergeLatchedFaultRows(
+        rows,
+        describeODriveErrors(disarmReason).map((error) => ({
+          faultKey: `disarm:${error}`,
+          label: "",
+          value: `LAST DISARM: ${error}`,
+          description: "Reported last disarm; not necessarily an active fault.",
+          fullWidth: true,
+          alert: true,
+        })),
+      );
+      if (hasMissingEstimate(disarmReason)) {
+        nextDetailId += 1;
+        detailRequest = { id: nextDetailId, reason: disarmReason, complete: false };
+        rows = mergeLatchedFaultRows(rows, [
+          {
+            faultKey: "disarm-detail:MISSING ESTIMATE",
+            label: "",
+            value: "LAST DISARM DETAIL: WAITING",
+            description: "Waiting for the historical disarm detail.",
+            fullWidth: true,
+            suberror: true,
+          },
+        ]);
+      }
+    }
+  }
+  if (
+    rows === history.rows &&
+    lastDisarm === history.lastDisarm &&
+    nextDetailId === history.nextDetailId &&
+    detailRequest === history.detailRequest
+  ) {
+    return history;
+  }
+  return { ...history, rows, lastDisarm, nextDetailId, detailRequest };
+}
+
+export function clearFaultHistory(history: FaultHistory, activeRows: FaultRow[]): FaultHistory {
+  return { ...history, rows: activeRows, detailRequest: undefined };
+}
+
+export function updateHistoricalDetail(
+  history: FaultHistory,
+  id: number,
+  detail: { message: string; description: string; complete: boolean },
+): FaultHistory {
+  if (history.detailRequest?.id !== id) {
+    return history;
+  }
+  return {
+    ...history,
+    rows: mergeLatchedFaultRows(history.rows, [
+      {
+        faultKey: "disarm-detail:MISSING ESTIMATE",
+        label: "",
+        value: `LAST DISARM DETAIL: ${detail.message}`,
+        description: `${detail.description}. Historical last disarm detail; it may not explain the current error.`,
+        fullWidth: true,
+        suberror: true,
+      },
+    ]),
+    detailRequest: { ...history.detailRequest, complete: detail.complete },
+  };
+}
+
+export function mergeLatchedFaultRows<T extends { faultKey: string }>(
+  history: readonly T[],
+  active: readonly T[],
+): T[] {
+  const rows = [...history];
+  const indices = new Map(rows.map((row, index) => [row.faultKey, index]));
+  for (const row of active) {
+    const index = indices.get(row.faultKey);
+    if (index == undefined) {
+      indices.set(row.faultKey, rows.length);
+      rows.push(row);
+    } else {
+      rows[index] = row;
+    }
+  }
+  return rows;
+}
+
+export function latchableFaultRows<T extends { latchable?: boolean }>(rows: readonly T[]): T[] {
+  return rows.filter((row) => row.latchable !== false);
+}
+
+export function orderFaultRowsBySeverity<
+  T extends { alert?: boolean; caution?: boolean; suberror?: boolean },
+>(rows: readonly T[]): T[] {
+  const priority = (row: T): number =>
+    row.alert === true ? 0 : row.caution === true || row.suberror === true ? 2 : 1;
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((left, right) => {
+      const difference = priority(left.row) - priority(right.row);
+      return difference === 0 ? left.index - right.index : difference;
+    })
+    .map(({ row }) => row);
+}
+
 export const detailedDisarmOptions = [
   { value: 0, label: "NO DETAIL", shortLabel: "NO DETAIL" },
   { value: 1, label: "MISSING CURRENT MEASUREMENT FOR FOC", shortLabel: "NO CURR MEAS / FOC" },

@@ -1,6 +1,6 @@
 # RAD RoboBall Extension: project handoff
 
-Last updated: 2026-12-01. This document is a handoff, not a substitute for checking
+Last updated: 2026-12-02. This document is a handoff, not a substitute for checking
 the current source, `package.json`, and Foxglove layout. Update it when behavior,
 assumptions, the build process, or project status changes.
 
@@ -61,6 +61,96 @@ checks passed; all 20 known details fit at 10 px or larger in the 488 px-wide mo
 layout. It was packaged and installed, the archive and installed manifest were
 confirmed, the installed bundle matched the build, and the script reported
 refreshing Foxglove. It was not visually checked in Foxglove or tested on live hardware.
+Version 0.0.76 added per-drive index monitoring through the ODrive Pro index-event
+counter, with a manual-mode selector and a disable option for drives without an
+index. Lint, TypeScript, and 23 focused tests passed. It was packaged and installed;
+the archive and installed manifest were confirmed and the installed bundle matched
+the build. The script reported refreshing Foxglove. It was not visually checked in
+Foxglove or tested on live hardware; see the ODRIVE section for the counter caveat.
+Version 0.0.77 moved the index warning into the shared error list, removed ERROR
+and SUBERROR text prefixes, and compacted the fault rows. Lint, TypeScript, and 23
+focused tests passed. It was packaged and installed; the archive and installed
+manifest were confirmed and the installed bundle matched the build. The script
+reported refreshing Foxglove. It was not visually checked in Foxglove or tested on
+live hardware.
+Version 0.0.78 made fault rows left-aligned and content-sized, with font-scaled,
+tightly stacked line heights. Lint, TypeScript, and 23 focused tests passed. It was
+packaged and installed; the script reported refreshing Foxglove. It was not visually
+checked in Foxglove or tested on live hardware.
+Version 0.0.79 uses aviation-convention-inspired red warning and amber caution
+colors in the ODRIVE panel and records the reference palette below. Lint, TypeScript,
+and 23 focused tests passed. It was packaged and installed; the script reported
+refreshing Foxglove. It was not visually checked in Foxglove or tested on live hardware.
+Version 0.0.80 restored the drive title banner's shared warning-yellow color, changed
+MISSING INDEX to amber caution, and added per-drive fault latching with click/keyboard
+clear behavior. Lint, TypeScript, and 24 focused tests passed. It was packaged and
+installed; the script reported refreshing Foxglove. It was not visually checked in
+Foxglove or tested on live hardware.
+Version 0.0.81 orders red warnings above neutral rows and yellow cautions and colors
+the drive title banner by the highest-severity displayed fault, using the software red
+and yellow values. Lint, TypeScript, and 25 focused tests passed. It was packaged and
+installed; the script reported refreshing Foxglove. It was not visually checked in
+Foxglove or tested on live hardware.
+Version 0.0.82 excludes live index status from fault latching and returns status topics
+to NO DATA after three seconds without messages. Lint, TypeScript, and 26 focused tests
+passed. It was packaged and installed; the script reported refreshing Foxglove. It was
+not visually checked in Foxglove or tested on live hardware.
+Version 0.0.83 makes advanced status the only ODRIVE source, adds a developer connection-
+loss simulation, click-to-focus numeric readouts, and a four-digit display limit. Lint,
+TypeScript, and 29 focused tests passed. It was packaged and installed; the archive and
+installed manifest both report 0.0.83, and the installed bundle matches the build. The
+script reported refreshing Foxglove. It was not visually checked in Foxglove or tested
+on live hardware.
+Version 0.0.84 groups connection-loss controls under Developer, grays the drive title
+banner for NO DATA, and lets a focused measurement title sync that metric and page
+across all quadrants. Clicking a page title still syncs pages and now clears all zoom.
+Lint, TypeScript, formatting, and 29 focused tests passed. It was packaged and
+installed; the archive and installed manifest both report 0.0.84, and the installed
+bundle matches the build. The script reported refreshing Foxglove. It was not visually
+checked in Foxglove or tested on live hardware.
+Version 0.0.85 uses the link-hand cursor for both group synchronization controls and
+clarifies their tooltips. Lint, TypeScript, and 29 focused tests passed. It was packaged
+and installed, the installed bundle matches the build, and the script reported a
+Foxglove refresh. The cursor was not visually checked in Foxglove.
+Version 0.0.86 adds per-measurement quick graphs with group linking and a ten-second
+auto-ranging history. Lint, TypeScript, and 34 focused tests passed. A mocked browser
+check covered graph linking, closing, connection-loss recovery, and resizing. It was
+packaged and installed; the archive exists, the installed bundle matches the build,
+and the script reported refreshing Foxglove. It was not visually checked in Foxglove
+or tested on live hardware.
+Version 0.0.87 makes the graph clickable to exit, compacts the title and unit,
+removes the time labels, and adds per-measurement pause/resume. Lint, TypeScript,
+and 36 focused tests passed. Mocked browser checks covered pause gaps, continued
+recording elsewhere, linking, resizing, connection loss, and playback seek. It was
+packaged and installed; the archive exists, the installed bundle matches the build,
+and the script reported refreshing Foxglove. It was not visually checked in Foxglove
+or tested on live hardware.
+Version 0.0.88 expands the graph to the available width, rounds axis bounds, and
+makes pause/resume apply to all graph recording in the panel. Lint, TypeScript, and
+36 focused tests passed. Mocked browser checks covered plot width, global pause,
+background measurements, pause gaps, playback seek, and zero-time pause. It was
+packaged and installed; the archive exists, the installed bundle matches the build,
+and the script reported refreshing Foxglove. It was not visually checked in Foxglove
+or tested on live hardware.
+Version 0.0.89 centers graph titles, right-aligns pause/resume, includes zero on
+the linear y-axis, and shows the latest live value. Lint, TypeScript, and 37 focused
+tests passed. Mocked browser checks covered alignment, zero positioning, resize,
+and live updates while paused. It was packaged and installed; the archive exists,
+the installed bundle matches the build, and the script reported refreshing Foxglove.
+It was not visually checked in Foxglove or tested on live hardware.
+Version 0.0.90 moves the green live value to the graph's bottom right, places blue
+units at the bottom center, makes pause/resume white, and animates signed telemetry
+without cycling faults. Manual fault controls remain available. Lint, TypeScript,
+and 40 focused tests passed. Mocked browser checks covered layout, global pause,
+live updates, and manual faults. It was packaged and installed; the archive exists,
+the installed bundle matches the build, and the script reported refreshing Foxglove.
+It was not visually checked in Foxglove or tested on live hardware.
+Version 0.0.91 holds index status between polls and latches observed transient faults
+and reported historical disarms. Lint, TypeScript, and 45 focused tests passed.
+Mocked browser checks covered polling, batched faults, delayed detail, timeout,
+acknowledgment, and manual fault controls. It was packaged and installed; the archive
+exists, the installed bundle matches the build, and the script reported refreshing
+Foxglove. The changes still need a live-robot and Foxglove visual check.
 
 ## Starting on another computer
 
@@ -108,27 +198,27 @@ The existing `.gitignore` excludes dependencies, build output, and `.foxe` archi
 Three enable indicators and four ODrive axis indicators, with configurable labels,
 topic paths, font, and developer values. Default message paths:
 
-| Indicator | Default path |
-| --- | --- |
-| ESTOP/master enable | `/enabled.enabled` |
-| Drive enable | `/enabled.drive_enabled` |
-| Steer enable | `/enabled.steer_enabled` |
-| Pitch 1 | `/pitch/odrv1/controller_status.axis_state` |
-| Pitch 2 | `/pitch/odrv2/controller_status.axis_state` |
-| Roll 1 | `/roll/odrv1/controller_status.axis_state` |
-| Roll 2 | `/roll/odrv2/controller_status.axis_state` |
+| Indicator           | Default path                                |
+| ------------------- | ------------------------------------------- |
+| ESTOP/master enable | `/enabled.enabled`                          |
+| Drive enable        | `/enabled.drive_enabled`                    |
+| Steer enable        | `/enabled.steer_enabled`                    |
+| Pitch 1             | `/pitch/odrv1/controller_status.axis_state` |
+| Pitch 2             | `/pitch/odrv2/controller_status.axis_state` |
+| Roll 1              | `/roll/odrv1/controller_status.axis_state`  |
+| Roll 2              | `/roll/odrv2/controller_status.axis_state`  |
 
 ### CONTROLLER
 
 Five indicators in one row. Defaults are:
 
-| Indicator | Default path | Built-in states |
-| --- | --- | --- |
-| Controller | `/joy/controller/current.data` | STANDARD, INVERTED, WATER, AIRBORNE, MPC, NONE |
-| Controller Cue | `/joy/controller/choice.data` | STANDARD, INVERTED, WATER, AIRBORNE, MPC, NONE |
-| Autonomy Cue | `/joy/auton/mode.data` | MANUAL, CRUISE, SPEEDTEST, FINGERPRINT, EIGHTS, JUMP, L1, NONE |
-| Autonomy Execute | `/joy/auton/execute.data` | TRUE, FALSE, NONE |
-| Control Platform | `/platform/control.data` | BALL, DRIVESTAND, FLATSAT, FINGERPRINT, NONE |
+| Indicator        | Default path                   | Built-in states                                                |
+| ---------------- | ------------------------------ | -------------------------------------------------------------- |
+| Controller       | `/joy/controller/current.data` | STANDARD, INVERTED, WATER, AIRBORNE, MPC, NONE                 |
+| Controller Cue   | `/joy/controller/choice.data`  | STANDARD, INVERTED, WATER, AIRBORNE, MPC, NONE                 |
+| Autonomy Cue     | `/joy/auton/mode.data`         | MANUAL, CRUISE, SPEEDTEST, FINGERPRINT, EIGHTS, JUMP, L1, NONE |
+| Autonomy Execute | `/joy/auton/execute.data`      | TRUE, FALSE, NONE                                              |
+| Control Platform | `/platform/control.data`       | BALL, DRIVESTAND, FLATSAT, FINGERPRINT, NONE                   |
 
 Each indicator has a collapsed options group with flat numbered name/color fields,
 including three spare slots. Spare names start blank and become their matching topic
@@ -166,10 +256,10 @@ without history. The BMS integration was based on
 [`ros_tinybms` at `cac3076077a3079ad4fe20db13b2e30212420a81`](https://github.com/tamu-edu/ros_tinybms/tree/cac3076077a3079ad4fe20db13b2e30212420a81),
 launched under `/tiny_bms/`. The repository may require access permissions.
 
-| Default topic | Fields used | Previously reported rate |
-| --- | --- | --- |
-| `/tiny_bms/battery_diagnostics` | `cell_voltages` | 5 seconds |
-| `/tiny_bms/battery_telemetry` | `status`, `soc`, `pack_voltage`, `pack_current`; `bms_temp` is parsed but not displayed | 1 second |
+| Default topic                   | Fields used                                                                             | Previously reported rate |
+| ------------------------------- | --------------------------------------------------------------------------------------- | ------------------------ |
+| `/tiny_bms/battery_diagnostics` | `cell_voltages`                                                                         | 5 seconds                |
+| `/tiny_bms/battery_telemetry`   | `status`, `soc`, `pack_voltage`, `pack_current`; `bms_temp` is parsed but not displayed | 1 second                 |
 
 Diagnostics contains up to 16 cell entries; the panel currently shows the first 10.
 Nonpositive or unreadable voltages display as missing. Cell numbers do not indicate
@@ -206,24 +296,49 @@ Title arrows independently cycle each card through CONTROLLER STATUS, ODRIVE
 STATUS, and CONTROLS pages. Clicking a card's page title switches all four cards to
 that page; page selections are saved. The ECAM-inspired readout uses dark gray data
 boxes, thin labeled dividers, and aligned labels and values. These dividers do not
-represent operating limits.
+represent operating limits. Clicking a numeric readout expands it to fill the
+available data area in its quadrant; clicking the enlarged value restores the normal
+readout. Each quadrant can focus one value independently, while its title and fault
+rows remain visible. Clicking a measurement name opens a lightweight graph in that
+quadrant with an auto-ranging vertical axis and a ten-second window. The measurement
+name is centered in the compact graph header, with units in blue at the bottom center.
+Clicking the graph restores
+the normal readout. PAUSE freezes all graphs in the panel and stops recording every
+drive's measurements; RESUME restarts recording with a visible gap. Live status and
+faults continue updating while graphing is paused. The graph fills the available width,
+with rounded axis bounds, a zero baseline at its true position on a linear scale,
+and a green bottom-right LIVE value from the latest status (which keeps updating during pause).
+Clicking the focused measurement title synchronizes the same
+page and value or graph across all quadrants. Clicking any page title still synchronizes pages
+and clears focus on every quadrant. Both synchronization controls use the link-hand
+cursor; individual readout zoom controls retain zoom cursors. A NO DATA status makes
+the drive title banner gray.
+
+Graph history is collected even while a graph is closed, is transient, and is sampled
+at most once per 25 ms time bucket per drive. It uses message receive times and the
+Foxglove playback clock, and resets history and graph pauses on seek, topic changes,
+or manual-mode changes. Closing a graph or changing pages does not resume recording;
+open a graph and press RESUME to restart it.
+Missing or non-finite fields and gaps longer than three seconds break graph lines.
+Manual mode samples its simulated data every 200 ms. As with normal status, paused
+playback can trigger the wall-clock NO DATA timeout. A linked graph remains selected
+through NO DATA and reappears when data returns. Use Foxglove's plot panel for longer
+or more detailed history.
 
 Settings configure the topic prefixes `/pitch/odrv1`, `/pitch/odrv2`, `/roll/odrv1`,
-and `/roll/odrv2` by default. The default status source is `/odrive_status_advanced`
-under each prefix, including when a status page is hidden. Settings can instead select
-the previous separate `/controller_status` and `/odrive_status` topics. Existing saved
-controller paths ending in `/controller_status` migrate to prefixes. An older
-nonstandard controller path is retained for the separate-topic mode and identified in
-the setting's help text; enter a prefix to replace it. If its prefix cannot be
-determined, advanced status, ODrive status, and controls need a prefix.
+and `/roll/odrv2` by default. The panel always reads `/odrive_status_advanced` under
+each prefix, including when a status page is hidden. Saved status-source selections
+and custom separate-topic paths are ignored; legacy controller-topic settings are
+migrated to a prefix when the path provides one. The advanced message is required for
+both status pages and controls continue to use the configured prefix.
 
 The advanced message combines controller and ODrive status and adds electrical and
 mechanical power, shown in watts on the ODrive page. The fork at
 [`819fee6a`](https://github.com/tamu-edu/ros_odrive/tree/819fee6a49dea7b46e0bdec4fe9e3c46a8830143)
 publishes it only after heartbeat, encoder, IQ, torque, error, temperature, bus, and
-power CAN messages have arrived. `powers_msg_rate_ms` defaults to zero on ODrive:
-enable it on the robot if advanced messages are needed. Otherwise select separate
-topics; the panel does not automatically fall back. The fork README mentions
+power CAN messages have arrived. `powers_msg_rate_ms` defaults to zero on ODrive;
+enable it on the robot if advanced messages are needed. The panel does not
+automatically fall back to separate topics. The fork README mentions
 `detailed_disarm_reason`, but the checked message definition does not contain it.
 
 The controller page shows position and velocity estimates, target and estimated
@@ -234,12 +349,13 @@ procedure result and trajectory-done are not displayed. The ODrive page shows bu
 voltage and current and FET and motor temperatures from
 [`ODriveStatus.msg` at the same revision](https://github.com/tamu-edu/ros_odrive/blob/1d0bcbd8dc7e7f1cee13dc83ad2205255f6dfb82/msg/ODriveStatus.msg).
 
-Both pages show nonzero `odrive_status.active_errors` in red and omit the error line
-when it is zero. If controller data is available but ODrive error status is not, the
+Both pages show nonzero `odrive_status.active_errors` in red and retain observed
+faults until acknowledged. If controller data is available but ODrive error status is not, the
 controller page reports the error status as unavailable; malformed or missing error
 fields are also reported rather than treated as clear. The title is gray when error
-status is unknown, except that a known active error takes priority. The historical
-`disarm_reason` mask is not displayed.
+status is unknown, except that a known active error takes priority. Nonzero
+`disarm_reason` bits are also captured and labeled LAST DISARM; they are historical,
+not necessarily current faults.
 Errors are decoded as a bitmask using the
 [ODrive error reference](https://docs.odriverobotics.com/v/latest/fibre_types/com_odriverobotics_ODrive.html#ODrive.Error):
 multiple known flags are shown separately and unknown bits are shown
@@ -248,37 +364,76 @@ fault. The controller status's heartbeat `Axis_Error` combines active errors and
 last disarm reason, so it is not used as the current active-error source. The mapping
 follows current ODrive documentation; the `REQUESTED_CURRENT_TOO_HIGH` flag is absent
 from the 0.6.9 reference. Check the robot's actual firmware and its error definitions.
-Floating-point values use three significant figures (including trailing zeroes), with
-position in rev, velocity in rev/s, torque in Nm, current in A, bus voltage in V,
-and temperatures in degrees C, as specified by
+Floating-point values are rounded to at most four numeric digits, excluding decimal
+points and units. Scientific notation is used when fixed-point display would exceed
+that limit. Position is in rev, velocity in rev/s, torque in Nm, current in A, bus
+voltage in V, and temperatures in degrees C, as specified by
 the [ODrive CAN protocol](https://docs.odriverobotics.com/v/latest/manual/can-protocol.html#messages).
 Missing fields show `--`, invalid fields show `INVALID`, and malformed messages show
 `INVALID DATA`.
 
-When MISSING ESTIMATE is active, both status pages display a yellow **SUBERROR**
-line immediately after that error. The panel automatically reads
+When MISSING ESTIMATE is active or appears in the reported last disarm, both status
+pages display a yellow historical-detail line. Fault lines use left-aligned color instead of ERROR or
+SUBERROR prefixes and are stacked tightly without gaps for an ECAM-like readout. The
+panel automatically reads
 `axis0.detailed_disarm_reason` through the drive's `access_value` service and decodes
 the supplied DetailedError enum, including unknown values. This endpoint describes
 the **last disarm**, not necessarily the current active error; the line's tooltip
 shows the full description and identifies it as historical. The line uses shorthand
 such as VEL (velocity), EST (estimate), POS (position), CTRL (control), and CAL
 (calibration); screen readers receive the full description. The detail must not be
-interpreted as a confirmed current cause. If the reported last-disarm mask is missing,
+interpreted as a confirmed current cause.
+
+The [14 CFR 25.1322 flightcrew-alerting color convention](https://www.ecfr.gov/current/title-14/chapter-I/subchapter-C/part-25/subpart-F/section-25.1322)
+specifies red for warnings and amber/yellow for cautions, but does not define universal
+RGB values or guarantee an exact Airbus/Boeing color match. ODRIVE uses `#ff0000` for
+warning red and `#ffbf00` for caution amber as visual approximations. MISSING INDEX
+uses caution amber; INDEX STATUS UNAVAILABLE remains warning red. The drive title
+banner uses the softer software red (`#c62828`) for a displayed warning and the
+shared software yellow (`#b58900`) for cautions, with red taking precedence; with no
+displayed fault, it retains the axis-state color. Fault rows are ordered with red
+warnings first, neutral rows next, and yellow cautions last. The graph's LIVE value
+uses the saved `#00ff00` green swatch. Keep `#ff00ff` (magenta) and `#00ffff` (cyan)
+as future reference swatches; these colors are not assigned to ODRIVE faults.
+
+ODRIVE fault rows are latched per drive in the panel session, including cleared
+ODrive errors and reported last-disarm reasons. Each received status in a render
+batch is inspected before the latest status is displayed, so intermediate observed
+faults can be retained. Click the error box (or focus it and press Enter or Space) to clear
+its history; any ODrive faults still active remain displayed and continue to
+regenerate. Clearing acknowledges the last observed disarm without clearing the
+drive's errors. An unchanged disarm mask stays acknowledged; a later changed mask
+is captured. Identical repeated disarms without an intervening mask change cannot be
+distinguished. This does not infer a disarm from an idle transition, and cannot
+capture transient faults omitted by the robot's ROS/CAN publishing.
+Index status rows are live rather than latched: MISSING INDEX disappears
+when the index is found or checking is disabled, and status-query errors clear when
+their reported state changes. NO DATA status rows also remain live and are not latched.
+Error history resets when that drive's topic/source or manual-mode configuration
+changes. This is panel-session state, not saved in the panel layout.
+
+If the reported last-disarm mask is missing,
 invalid, or does not include
 MISSING ESTIMATE, the line reports that the detail is unavailable rather than
 attributing an unrelated disarm. The pinned ROS status messages do not provide the
 detail itself. The read uses the manually selected Pro firmware map (endpoint 219
 for the bundled 0.6.11 maps and 242 for 0.6.12); verify firmware and hardware
 independently. Duplicate prefixes, unavailable services, and unsupported hardware
-are reported. A busy per-drive control lock is retried while the error remains
-active; a failed service read is not retried until the error or relevant settings
-change. The node may wait indefinitely and the panel cannot cancel a sent call.
-Results are discarded if the error clears or the drive's relevant settings or
-disarm reason change. Developer settings select a simulated detail per drive;
+are reported. A busy per-drive control lock is retried while detail is needed. A
+detail query times out after ten seconds and a failed read is not retried until the
+error, disarm, or relevant settings change. The panel cannot cancel a sent call;
+its lock remains held until that call settles. A historical detail read can complete
+after the active error clears, but results are discarded if acknowledged or superseded.
+Developer settings select a simulated detail per drive;
 manual mode never sends robot messages.
 
-Values remain displayed until replaced, topics change, or playback seeks; there is
-no stale-data timeout or connection-health indicator. Verify topics, schemas, units,
+The advanced status topic has a wall-clock 3-second stale timeout. When no matching
+message arrives before it expires, both status pages return to waiting/NO DATA. A
+developer setting can simulate connection loss by ignoring one drive's status
+messages; live mode then exercises the same timeout, while manual mode shows NO DATA
+immediately. A seek clears status values and restarts the timeout for simulated lost
+connections. The timeout also expires during paused playback because the extension
+API does not expose a direct connection-state event. Verify topics, schemas, units,
 and behavior with the live robot. The ODrive driver's README states that the
 controller status is published after heartbeat, encoder, IQ, and torque CAN messages
 have arrived; ODrive status requires error, temperature, and bus-voltage CAN messages.
@@ -375,14 +530,34 @@ request was published, not that saving succeeded. Verify the drive independently
 Manual developer mode disables publishing as well as service calls. The CAN behavior
 is documented in the [ODrive protocol](https://docs.odriverobotics.com/v/0.6.12/manual/can-protocol.html#reboot).
 
+Index monitoring is enabled by default for each drive and can be disabled per drive
+under Index Monitoring. It polls
+`axis0.pos_vel_mapper.n_index_events` through `<prefix>/access_value`; a zero count
+displays **MISSING INDEX** in the compact, color-coded error list until the count
+becomes positive. Fault rows are left-aligned and sized to their text rather than
+stretching to fill the card.
+Polling waits until the preceding request settles and then waits at least one second
+before the next read. The last result stays visible while polling; a failed read or
+ten seconds without a successful response shows INDEX STATUS UNAVAILABLE until a
+successful read. The four bundled Pro 4.4.58 maps (0.6.11 through 0.6.12-1)
+do not expose `axis0.encoder.index_found`; the event counter is the available proxy.
+ODrive documents that this counter also increments on `set_abs_pos()` calls, so a
+positive count is not proof that the physical index was detected if the robot uses
+that operation. The user accepted this caveat. Manual mode simulates index-found
+status per drive without service calls. Unsupported maps and failed calls are shown
+as index-check errors rather than treated as a missing or found index.
+
 The Developer settings offer independent running, idle, error, and no-data samples
 for each drive and synthesize values on both pages. Manual mode unsubscribes from the
 ROS topics and shows the DEV ribbon.
-Optional animation cycles idle, closed loop, and error samples every four seconds,
-offset between drives, without publishing. No Data stays unchanged. During the error
-phase it uses that drive's selected error, or 1 if zero is selected. Turning animation
-off restores the configured scenarios and error selections; animation resets to off on
-reload. Under Developer > Simulated Error Codes, each drive has a numeric
+Developer > Simulated Connection Loss groups the per-drive status-loss toggles; live
+mode ignores a drive's status messages until the three-second stale timeout, while
+manual mode immediately shows NO DATA for the selected drive.
+Optional animation varies sample telemetry without cycling axis states or faults.
+In the running scenario, position, velocity, torque, IQ, bus current, and power
+vary through positive and negative values; voltage and temperatures remain positive.
+Animation respects the selected scenario and fault code, sends no robot messages,
+and resets to off on reload. Under Developer > Simulated Error Codes, each drive has a numeric
 selector and previous/next actions for the documented single flags and zero. Choosing
 a running or idle scenario resets that drive's error to zero; Error sets it to 1;
 No Data retains it. Multiple live error flags are decoded, but the developer selector
@@ -399,7 +574,7 @@ npx tsc --noEmit
 ```
 
 `npm run lint:fix` applies automatic edits; use it only when intended. The focused
-ODrive tests can be run with `node --test tests\odriveErrors.test.cjs tests\odriveTopics.test.cjs tests\odriveService.test.cjs tests\odriveFirmware.test.cjs`
+ODrive tests can be run with `node --test tests\odriveErrors.test.cjs tests\odriveIndex.test.cjs tests\odriveTopics.test.cjs tests\odriveService.test.cjs tests\odriveFirmware.test.cjs tests\odriveNumber.test.cjs tests\odriveGraph.test.cjs tests\odriveSimulation.test.cjs`
 (Node 24, or another version with built-in TypeScript stripping). No automated panel
 test suite is configured in `package.json`. For meaningful UI changes, also
 open Foxglove and test the affected panels, resizing, settings, and developer modes;
@@ -445,47 +620,63 @@ not prove a completed install or a distinct feature. The initial `CHANGELOG.md` 
 records 0.0.0 as alpha testing. The entries below use the recovered conversation and
 handoff evidence; gaps are intentionally not invented.
 
-| Version | Recorded change or status |
-| --- | --- |
-| 0.0.0 | Initial changelog describes alpha testing. |
-| 0.0.1-0.0.38 | Earlier ESTOP development; see the individual snapshot inventory below. |
-| 0.0.39 | Test package and install on the transferred Windows machine. |
-| 0.0.40 | Added default ESTOP enable and ODrive axis topic paths. |
-| 0.0.41 | Added the five-indicator CONTROLLER panel and shared helpers. |
-| 0.0.42 | No reliable standalone change/install attribution in the current handoff evidence. |
-| 0.0.43 | CONTROLLER editable option names/colors and spare slots; Windows post-install refresh added. |
-| 0.0.44 | No reliable standalone change/install attribution in the current handoff evidence. |
-| 0.0.45 | Simplified CONTROLLER options into collapsed indicator groups; spares use the same topic. |
-| 0.0.46 | Flattened options into numbered name/color fields with blank spare names. |
-| 0.0.47 | Added the draft BATTERY panel, 10 bars, and developer scenarios/simulation. |
-| 0.0.48 | Refined battery defaults and imbalance indication from the supplied BMS configuration. |
-| 0.0.49 | Added `/tiny_bms/` diagnostics and telemetry integration, balancing data, and status line. |
-| 0.0.50 | Balancing cell numbers turned blue; simplified battery status and imbalance ribbons. |
-| 0.0.51 | Added Control Platform arrows and ROS command publishing; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.52 | Carousel uses configured nonblank names for ROS requests; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.53 | Added yellow developer-mode borders to panel boxes; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.54 | Replaced developer-mode borders with a DEV corner ribbon; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.55 | Darkened the DEV ribbon and angled its white text in the selected font; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.56 | Matched the DEV ribbon color to the battery imbalance warning; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.57 | Removed battery cell-number balancing highlights; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.58 | Added the four-quadrant ODRIVE status panel and developer simulation; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.59 | Refined ODRIVE banners and color-grouped status lines; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.60 | Simplified ODRIVE data lines, added units and three-significant-figure formatting; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.61 | Decoded ODRIVE error flags and added developer error selectors; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.62 | Added ODRIVE banner state colors and simulated state cycling; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.63 | Changed ODRIVE data boxes to dark gray and highlighted nonzero errors in red; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.64 | Added an ECAM-inspired grouped ODRIVE readout; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.65 | Added per-drive ODRIVE status pages, topic prefixes, and current active-error reporting; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.66 | Named the ODRIVE status pages and removed the controller result row; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.67 | Added ODRIVE advanced status and per-drive state/configuration controls; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.68 | Refined ODRIVE Pro controls, state selection, endpoint search, and save-and-reboot; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.69 | Simplified ODRIVE controls and added per-axis and four-drive configuration writes; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.70 | Refined configuration controls and added automatic reported firmware display; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.71 | Refined state and endpoint selectors and added cyan write-target outlines; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.72 | Added bulk configuration reads and developer-mode read/write simulation; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.73 | Added page synchronization and on-demand historical disarm details; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.74 | Replaced the disarm-detail button with an automatic yellow SUBERROR line; packaged, installed, and reported a Foxglove refresh. |
-| 0.0.75 | Abbreviated SUBERROR text while retaining full descriptions; packaged, installed, and reported a Foxglove refresh. |
+| Version      | Recorded change or status                                                                                                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.0.0        | Initial changelog describes alpha testing.                                                                                                                                               |
+| 0.0.1-0.0.38 | Earlier ESTOP development; see the individual snapshot inventory below.                                                                                                                  |
+| 0.0.39       | Test package and install on the transferred Windows machine.                                                                                                                             |
+| 0.0.40       | Added default ESTOP enable and ODrive axis topic paths.                                                                                                                                  |
+| 0.0.41       | Added the five-indicator CONTROLLER panel and shared helpers.                                                                                                                            |
+| 0.0.42       | No reliable standalone change/install attribution in the current handoff evidence.                                                                                                       |
+| 0.0.43       | CONTROLLER editable option names/colors and spare slots; Windows post-install refresh added.                                                                                             |
+| 0.0.44       | No reliable standalone change/install attribution in the current handoff evidence.                                                                                                       |
+| 0.0.45       | Simplified CONTROLLER options into collapsed indicator groups; spares use the same topic.                                                                                                |
+| 0.0.46       | Flattened options into numbered name/color fields with blank spare names.                                                                                                                |
+| 0.0.47       | Added the draft BATTERY panel, 10 bars, and developer scenarios/simulation.                                                                                                              |
+| 0.0.48       | Refined battery defaults and imbalance indication from the supplied BMS configuration.                                                                                                   |
+| 0.0.49       | Added `/tiny_bms/` diagnostics and telemetry integration, balancing data, and status line.                                                                                               |
+| 0.0.50       | Balancing cell numbers turned blue; simplified battery status and imbalance ribbons.                                                                                                     |
+| 0.0.51       | Added Control Platform arrows and ROS command publishing; packaged, installed, and reported a Foxglove refresh.                                                                          |
+| 0.0.52       | Carousel uses configured nonblank names for ROS requests; packaged, installed, and reported a Foxglove refresh.                                                                          |
+| 0.0.53       | Added yellow developer-mode borders to panel boxes; packaged, installed, and reported a Foxglove refresh.                                                                                |
+| 0.0.54       | Replaced developer-mode borders with a DEV corner ribbon; packaged, installed, and reported a Foxglove refresh.                                                                          |
+| 0.0.55       | Darkened the DEV ribbon and angled its white text in the selected font; packaged, installed, and reported a Foxglove refresh.                                                            |
+| 0.0.56       | Matched the DEV ribbon color to the battery imbalance warning; packaged, installed, and reported a Foxglove refresh.                                                                     |
+| 0.0.57       | Removed battery cell-number balancing highlights; packaged, installed, and reported a Foxglove refresh.                                                                                  |
+| 0.0.58       | Added the four-quadrant ODRIVE status panel and developer simulation; packaged, installed, and reported a Foxglove refresh.                                                              |
+| 0.0.59       | Refined ODRIVE banners and color-grouped status lines; packaged, installed, and reported a Foxglove refresh.                                                                             |
+| 0.0.60       | Simplified ODRIVE data lines, added units and three-significant-figure formatting; packaged, installed, and reported a Foxglove refresh.                                                 |
+| 0.0.61       | Decoded ODRIVE error flags and added developer error selectors; packaged, installed, and reported a Foxglove refresh.                                                                    |
+| 0.0.62       | Added ODRIVE banner state colors and simulated state cycling; packaged, installed, and reported a Foxglove refresh.                                                                      |
+| 0.0.63       | Changed ODRIVE data boxes to dark gray and highlighted nonzero errors in red; packaged, installed, and reported a Foxglove refresh.                                                      |
+| 0.0.64       | Added an ECAM-inspired grouped ODRIVE readout; packaged, installed, and reported a Foxglove refresh.                                                                                     |
+| 0.0.65       | Added per-drive ODRIVE status pages, topic prefixes, and current active-error reporting; packaged, installed, and reported a Foxglove refresh.                                           |
+| 0.0.66       | Named the ODRIVE status pages and removed the controller result row; packaged, installed, and reported a Foxglove refresh.                                                               |
+| 0.0.67       | Added ODRIVE advanced status and per-drive state/configuration controls; packaged, installed, and reported a Foxglove refresh.                                                           |
+| 0.0.68       | Refined ODRIVE Pro controls, state selection, endpoint search, and save-and-reboot; packaged, installed, and reported a Foxglove refresh.                                                |
+| 0.0.69       | Simplified ODRIVE controls and added per-axis and four-drive configuration writes; packaged, installed, and reported a Foxglove refresh.                                                 |
+| 0.0.70       | Refined configuration controls and added automatic reported firmware display; packaged, installed, and reported a Foxglove refresh.                                                      |
+| 0.0.71       | Refined state and endpoint selectors and added cyan write-target outlines; packaged, installed, and reported a Foxglove refresh.                                                         |
+| 0.0.72       | Added bulk configuration reads and developer-mode read/write simulation; packaged, installed, and reported a Foxglove refresh.                                                           |
+| 0.0.73       | Added page synchronization and on-demand historical disarm details; packaged, installed, and reported a Foxglove refresh.                                                                |
+| 0.0.74       | Replaced the disarm-detail button with an automatic yellow SUBERROR line; packaged, installed, and reported a Foxglove refresh.                                                          |
+| 0.0.75       | Abbreviated SUBERROR text while retaining full descriptions; packaged, installed, and reported a Foxglove refresh.                                                                       |
+| 0.0.76       | Added per-drive index monitoring using the ODrive Pro index-event counter and a manual-mode simulator; packaged, installed, and reported a Foxglove refresh.                             |
+| 0.0.91       | Stabilized index polling and captured observed transient faults and historical disarms; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.90       | Refined graph live value, units and pause colors; animated signed telemetry without automatic fault cycling; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.89       | Centered graph titles, right-aligned pause, added a linear zero baseline and a live value; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.88       | Expanded graph width, rounded axis bounds, and made graph pause/resume panel-wide; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.87       | Compacted quick graphs, made them clickable to exit, and added per-measurement pause/resume; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.86       | Added ten-second auto-ranging ODRIVE quick graphs with per-drive and linked controls; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.85       | Matched group synchronization cursors and clarified their tooltips; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.84       | Grouped connection-loss controls, grayed the title banner for NO DATA, and synchronized metric zoom across quadrants; page-title sync clears zoom; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.83       | Made advanced status the only ODRIVE source; added connection-loss simulation, click-to-focus readouts, and a four-digit display limit; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.82       | Excluded live index status from fault latching and added three-second status-topic stale detection; packaged, installed, and reported a Foxglove refresh.                                |
+| 0.0.81       | Ordered red warnings above cautions and colored drive banners by the highest-severity fault using software colors; packaged, installed, and reported a Foxglove refresh.                 |
+| 0.0.80       | Restored drive-banner warning yellow, made MISSING INDEX a caution, and added clearable per-drive fault latching; packaged, installed, and reported a Foxglove refresh.                  |
+| 0.0.79       | Applied aviation-convention-inspired red and amber fault colors and documented future green, magenta, and cyan reference swatches; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.78       | Made fault rows left-aligned and content-sized, with tightly stacked line heights; packaged, installed, and reported a Foxglove refresh.                                                 |
+| 0.0.77       | Moved the index warning into the error list, removed ERROR/SUBERROR prefixes, and compacted fault rows; packaged, installed, and reported a Foxglove refresh.                            |
 
 ### Early version inventory
 
@@ -497,43 +688,43 @@ especially important. The transferred chat describes the evolution of ESTOP,
 including layouts, labels, colors, installation automation, and version bumping, but
 the available evidence does not tie those changes reliably to individual versions.
 
-| Version | Recoverable note |
-| --- | --- |
-| 0.0.1 | Manifest snapshot; display name was RAD ESTOP Extension. |
-| 0.0.2 | No manifest snapshot found; changes and install status unknown. |
-| 0.0.3 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.4 | Manifest snapshot; automatic patch increment on `build` was present. |
-| 0.0.5 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.6 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.7 | Manifest snapshots; version-specific changes unknown. |
-| 0.0.8 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.9 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.10 | Manifest snapshots; version-specific changes unknown. |
-| 0.0.11 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.12 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.13 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.14 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.15 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.16 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.17 | No manifest snapshot found; changes and install status unknown. |
-| 0.0.18 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.19 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.20 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.21 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.22 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.23 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.24 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.25 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.26 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.27 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.28 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.29 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.30 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.31 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.32 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.33 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.34 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.35 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.36 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.37 | Manifest snapshot; version-specific changes unknown. |
-| 0.0.38 | Manifest snapshot; display name was RAD RoboBall Extension. |
+| Version | Recoverable note                                                     |
+| ------- | -------------------------------------------------------------------- |
+| 0.0.1   | Manifest snapshot; display name was RAD ESTOP Extension.             |
+| 0.0.2   | No manifest snapshot found; changes and install status unknown.      |
+| 0.0.3   | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.4   | Manifest snapshot; automatic patch increment on `build` was present. |
+| 0.0.5   | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.6   | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.7   | Manifest snapshots; version-specific changes unknown.                |
+| 0.0.8   | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.9   | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.10  | Manifest snapshots; version-specific changes unknown.                |
+| 0.0.11  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.12  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.13  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.14  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.15  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.16  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.17  | No manifest snapshot found; changes and install status unknown.      |
+| 0.0.18  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.19  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.20  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.21  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.22  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.23  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.24  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.25  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.26  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.27  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.28  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.29  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.30  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.31  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.32  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.33  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.34  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.35  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.36  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.37  | Manifest snapshot; version-specific changes unknown.                 |
+| 0.0.38  | Manifest snapshot; display name was RAD RoboBall Extension.          |

@@ -10,11 +10,42 @@
   names are supported by the robot.
 - **BATTERY**: live cell-voltage bars and optional status and imbalance ribbons.
 - **ODRIVE**: four drive/steer quadrants with Controller Status, ODrive Status, and
-  Controls pages. Advanced status is the default; separate status topics remain
-  selectable. Clicking a page title switches all four cards to that page. For an
-  active MISSING ESTIMATE error, a yellow SUBERROR line automatically displays the
-  historical last-disarm detail when available; hover for the full description. It
-  may not explain the current error.
+  Controls pages. Advanced status is the only status source. Clicking a page title
+  switches all four cards to that page and clears zoom. Clicking a numeric status
+  value expands it within its quadrant; clicking the enlarged value restores it.
+  Clicking a measurement name instead opens a ten-second, auto-ranging quick graph.
+  Its y-axis includes zero; its green LIVE value shows the latest status, even while
+  graph recording is paused. Units appear in blue below the graph.
+  Click the focused measurement title to sync that page and graph or zoom across all
+  four quadrants; click the graph to return to the normal readout. PAUSE freezes
+  and stops recording all graphs in the panel until RESUME; live status continues updating.
+  Graph history is transient, limited to one sample per 25 ms bucket, and starts
+  over on a seek or topic change;
+  playback pauses can still trigger the three-second NO DATA timeout. Use Foxglove's
+  plot panel for longer histories. NO DATA grays the drive title block. Numeric values are rounded to at
+  most four digits, excluding decimal points and units. For an
+  active MISSING ESTIMATE error or a reported MISSING ESTIMATE disarm, a yellow
+  detail line displays the historical last-disarm detail when available; hover for
+  the full description. It may not explain the current error.
+  Fault rows use a left-aligned, tightly stacked ECAM-like style without ERROR or
+  SUBERROR prefixes. ODrive faults remain latched per drive until the error box is
+  clicked; faults still active after clearing remain displayed. Reported last
+  disarms are labeled separately and acknowledged by clearing; identical repeated
+  reasons cannot always be distinguished. The panel cannot capture errors that never
+  reach its topic. Index status updates live and clears automatically when found or
+  disabled; stale or failed reads show INDEX STATUS UNAVAILABLE.
+  Red warnings are listed above neutral rows and yellow cautions. The drive title
+  block takes the software red or yellow of its highest-severity displayed fault.
+  Live status pages revert to NO DATA after three seconds without a message on
+  their configured topic.
+  Developer > Simulated Connection Loss groups the per-drive simulators; live mode
+  follows the same three-second NO DATA timeout, while manual mode shows NO DATA
+  immediately.
+  Developer animation varies signed telemetry without automatically cycling faults;
+  the manual fault-test settings remain available.
+  Index monitoring is configurable per drive; a zero ODrive index-event counter
+  displays MISSING INDEX as an amber caution. The counter also increments on
+  `set_abs_pos()`, so verify that behavior against the robot configuration.
   Each drive's last reported base firmware version appears beside the
   page title; configuration maps remain manually selected. Controls request named
   axis states, search and edit firmware-specific ODrive Pro configuration endpoints,
@@ -44,7 +75,7 @@ Validate changes with:
 ```powershell
 npm run lint
 npx tsc --noEmit
-node --test tests\odriveErrors.test.cjs tests\odriveTopics.test.cjs tests\odriveService.test.cjs tests\odriveFirmware.test.cjs
+node --test tests\odriveErrors.test.cjs tests\odriveIndex.test.cjs tests\odriveTopics.test.cjs tests\odriveService.test.cjs tests\odriveFirmware.test.cjs tests\odriveNumber.test.cjs tests\odriveGraph.test.cjs tests\odriveSimulation.test.cjs
 ```
 
 The focused tests require Node with built-in TypeScript stripping, such as Node 24.

@@ -1,5 +1,13 @@
 import { PanelExtensionContext, SettingsTreeAction, SettingsTreeField } from "@foxglove/extension";
-import { ReactElement, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import {
+  ReactElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 
 import {
@@ -8,18 +16,30 @@ import {
   DevModeRibbon,
   FitText,
   WARNING_YELLOW,
-  parseMessagePath,
 } from "./ESTOPPanel";
+import { ODriveChart } from "./ODriveChart";
 import { ConfigurationReadDisplay, ODriveControls } from "./ODriveControls";
 import {
+  FaultHistory,
+  FaultRow,
+  clearFaultHistory as clearFaultHistoryState,
   describeDetailedDisarm,
   describeODriveErrors,
   detailedDisarmOptions,
   hasMissingEstimate,
+  latchableFaultRows,
+  mergeLatchedFaultRows,
+  newFaultHistory,
+  observeFaultStatus,
   odriveBannerState,
   odriveErrorOptions,
+  orderFaultRowsBySeverity,
+  updateHistoricalDetail,
 } from "./odriveErrors";
 import { firmwareEndpoint, proHardware } from "./odriveFirmware";
+import { GraphSample, appendGraphSample } from "./odriveGraph";
+import { startIndexPolling } from "./odriveIndex";
+import { formatStatusNumber } from "./odriveNumber";
 import {
   SimulatedConfiguration,
   TargetScope,
@@ -27,29 +47,36 @@ import {
   valueRequest,
   valueResponse,
 } from "./odriveService";
+import { Scenario, sampleODriveStatus, sampleStatus } from "./odriveSimulation";
 import { migrateLegacyTopic, statusTopic } from "./odriveTopics";
+
+const ODRIVE_WARNING_RED = "#ff0000";
+const ODRIVE_CAUTION_AMBER = "#ffbf00";
+const ODRIVE_TITLE_WARNING_RED = "#c62828";
+const STATUS_STALE_TIMEOUT_MS = 3000;
 
 const driveKeys = ["pitch1", "pitch2", "roll1", "roll2"] as const;
 type DriveKey = (typeof driveKeys)[number];
-type Scenario = "running" | "idle" | "error" | "noData";
 type StatusPage = "controller" | "odrive";
 type Page = StatusPage | "controls";
 type PanelConfig = {
   prefixes: Record<DriveKey, string>;
-  legacyControllerPaths: Partial<Record<DriveKey, string>>;
   pages: Record<DriveKey, Page>;
   scenarios: Record<DriveKey, Scenario>;
   manualErrors: Record<DriveKey, number>;
   manualDetails: Record<DriveKey, number>;
+  indexCheckEnabled: Record<DriveKey, boolean>;
+  manualIndexFound: Record<DriveKey, boolean>;
   useNasalization: boolean;
   fontSize: number;
   manualMode: boolean;
   simulate: boolean;
-  statusSource: "advanced" | "standard";
+  simulateConnectionLost: Record<DriveKey, boolean>;
   firmware: Record<DriveKey, string>;
   hardware: Record<DriveKey, string>;
 };
-type TopicConfig = Pick<PanelConfig, "prefixes" | "legacyControllerPaths" | "statusSource">;
+type TopicConfig = Pick<PanelConfig, "prefixes">;
+type FocusedMetric = { page: StatusPage; group: string; label: string; mode: "value" | "graph" };
 
 const driveLabels: Record<DriveKey, string> = {
   pitch1: "DRIVE / PITCH 1",
@@ -84,26 +111,18 @@ function savedHardware(value: string | undefined): string {
   return value == undefined || value === "" ? proHardware : value;
 }
 
-type ControllerStatus = {
-  pos_estimate: number;
-  vel_estimate: number;
-  torque_target: number;
-  torque_estimate: number;
-  iq_setpoint: number;
-  iq_measured: number;
-  active_errors: number;
-  axis_state: number;
-  procedure_result: number;
-};
 type Status = Record<string, unknown> | "waiting" | "invalid" | "unconfigured" | "invalidPrefix";
 type StatusMap = Record<DriveKey, Record<StatusPage, Status>>;
 type ReadoutRow = {
   label: string;
   value: string;
+  field?: string;
   unit?: string;
   fullWidth?: boolean;
   alert?: boolean;
+  caution?: boolean;
   suberror?: boolean;
+  latchable?: boolean;
   description?: string;
 };
 type ReadoutGroup = { key: string; title?: string; rows: ReadoutRow[] };
@@ -114,8 +133,28 @@ type DisarmDetail = {
   manualMode: boolean;
   disarmReason: number | undefined;
   simulatedValue: number;
+  requestId?: number;
   message: string;
   description: string;
+  complete: boolean;
+};
+type IndexStatus = {
+  prefix: string;
+  firmware: string;
+  hardware: string;
+  manualMode: boolean;
+  state: "waiting" | "found" | "missing" | "error";
+  detail: string;
+};
+type DriveFaultInfo = {
+  activeErrors: unknown;
+  missingEstimate: boolean;
+  disarmReason: number | undefined;
+  indexState: IndexStatus["state"];
+  indexDetail: string;
+  detail: DisarmDetail | undefined;
+  bannerState: ReturnType<typeof odriveBannerState>;
+  rows: FaultRow[];
 };
 const controllerFields = [
   "pos_estimate",
@@ -144,16 +183,12 @@ function initialConfig(initialState: unknown): PanelConfig {
     topics?: Partial<Record<DriveKey, string>>;
   };
   const prefixes = { ...defaultPrefixes, ...saved.prefixes };
-  const legacyControllerPaths = { ...saved.legacyControllerPaths };
   if (!saved.prefixes && saved.topics) {
     for (const key of driveKeys) {
       const oldTopic = saved.topics[key];
       if (typeof oldTopic === "string") {
         const migrated = migrateLegacyTopic(oldTopic);
         prefixes[key] = migrated.prefix;
-        if (migrated.legacyControllerPath != undefined) {
-          legacyControllerPaths[key] = migrated.legacyControllerPath;
-        }
       }
     }
   }
@@ -166,7 +201,6 @@ function initialConfig(initialState: unknown): PanelConfig {
   };
   return {
     prefixes,
-    legacyControllerPaths,
     pages: {
       pitch1: "controller",
       pitch2: "controller",
@@ -189,11 +223,28 @@ function initialConfig(initialState: unknown): PanelConfig {
       roll2: 9,
       ...saved.manualDetails,
     },
+    indexCheckEnabled: {
+      pitch1: saved.indexCheckEnabled?.pitch1 ?? true,
+      pitch2: saved.indexCheckEnabled?.pitch2 ?? true,
+      roll1: saved.indexCheckEnabled?.roll1 ?? true,
+      roll2: saved.indexCheckEnabled?.roll2 ?? true,
+    },
+    manualIndexFound: {
+      pitch1: saved.manualIndexFound?.pitch1 ?? false,
+      pitch2: saved.manualIndexFound?.pitch2 ?? false,
+      roll1: saved.manualIndexFound?.roll1 ?? false,
+      roll2: saved.manualIndexFound?.roll2 ?? false,
+    },
     useNasalization: saved.useNasalization ?? true,
     fontSize: saved.fontSize ?? 26,
     manualMode: saved.manualMode ?? false,
     simulate: false,
-    statusSource: saved.statusSource === "standard" ? "standard" : "advanced",
+    simulateConnectionLost: {
+      pitch1: saved.simulateConnectionLost?.pitch1 ?? false,
+      pitch2: saved.simulateConnectionLost?.pitch2 ?? false,
+      roll1: saved.simulateConnectionLost?.roll1 ?? false,
+      roll2: saved.simulateConnectionLost?.roll2 ?? false,
+    },
     firmware: {
       pitch1: "0.6.12-1",
       pitch2: "0.6.12-1",
@@ -232,24 +283,149 @@ function readStatus(message: unknown, fields: string[], statusFields: string[]):
 function statusPath(
   config: TopicConfig,
   key: DriveKey,
-  page: StatusPage,
 ): { topic: string; fields: string[] } | "unconfigured" | "invalidPrefix" {
-  const legacy =
-    config.statusSource === "standard" && page === "controller"
-      ? config.legacyControllerPaths[key]
-      : undefined;
-  if (legacy != undefined) {
-    return parseMessagePath(legacy.trim()) ?? "unconfigured";
-  }
-  const topic = statusTopic(
-    config.prefixes[key],
-    config.statusSource === "advanced"
-      ? "odrive_status_advanced"
-      : page === "controller"
-        ? "controller_status"
-        : "odrive_status",
-  );
+  const topic = statusTopic(config.prefixes[key], "odrive_status_advanced");
   return topic === "unconfigured" || topic === "invalidPrefix" ? topic : { topic, fields: [] };
+}
+
+function faultHistorySource(config: PanelConfig, key: DriveKey): string {
+  return JSON.stringify([config.manualMode, config.prefixes[key]]);
+}
+
+function driveFaultInfo(
+  key: DriveKey,
+  config: PanelConfig,
+  controller: Status,
+  odrive: Status,
+  indexStatuses: Partial<Record<DriveKey, IndexStatus>>,
+  disarmDetails: Partial<Record<DriveKey, DisarmDetail>>,
+): DriveFaultInfo {
+  const activeErrors = typeof odrive === "string" ? undefined : odrive.active_errors;
+  const missingEstimate = hasMissingEstimate(activeErrors);
+  const rawDisarm = typeof odrive === "string" ? undefined : odrive.disarm_reason;
+  const disarmReason =
+    typeof rawDisarm === "number" &&
+    Number.isInteger(rawDisarm) &&
+    rawDisarm >= 0 &&
+    rawDisarm <= 0xffffffff
+      ? rawDisarm
+      : undefined;
+  const savedIndexStatus = indexStatuses[key];
+  const currentIndexStatus =
+    savedIndexStatus?.prefix === config.prefixes[key] &&
+    savedIndexStatus.firmware === config.firmware[key] &&
+    savedIndexStatus.hardware === config.hardware[key] &&
+    savedIndexStatus.manualMode === config.manualMode
+      ? savedIndexStatus
+      : undefined;
+  const indexState = config.manualMode
+    ? config.manualIndexFound[key]
+      ? "found"
+      : "missing"
+    : (currentIndexStatus?.state ?? "waiting");
+  const indexDetail = config.manualMode
+    ? `Simulated index status: ${config.manualIndexFound[key] ? "found" : "missing"}.`
+    : (currentIndexStatus?.detail ?? "Waiting for the first index status reading.");
+  const savedDetail = disarmDetails[key];
+  const detail =
+    missingEstimate &&
+    typeof odrive !== "string" &&
+    savedDetail?.prefix === config.prefixes[key] &&
+    savedDetail.firmware === config.firmware[key] &&
+    savedDetail.hardware === config.hardware[key] &&
+    savedDetail.manualMode === config.manualMode &&
+    savedDetail.disarmReason === disarmReason &&
+    (!config.manualMode || savedDetail.simulatedValue === config.manualDetails[key])
+      ? savedDetail
+      : undefined;
+  const bannerState = odriveBannerState(
+    typeof controller === "string" ? undefined : controller.axis_state,
+    activeErrors,
+  );
+  const indexRows: FaultRow[] =
+    !config.indexCheckEnabled[key] || indexState === "found"
+      ? []
+      : indexState === "missing"
+        ? [
+            {
+              faultKey: "index:missing",
+              label: "",
+              value: "MISSING INDEX",
+              description: indexDetail,
+              fullWidth: true,
+              caution: true,
+              latchable: false,
+            },
+          ]
+        : indexState === "error"
+          ? [
+              {
+                faultKey: "index:unavailable",
+                label: "",
+                value: "INDEX STATUS UNAVAILABLE",
+                description: indexDetail,
+                fullWidth: true,
+                alert: true,
+                latchable: false,
+              },
+            ]
+          : [];
+  const status = config.pages[key] === "controller" ? controller : odrive;
+  const statusErrorRows: FaultRow[] =
+    activeErrors === 0
+      ? []
+      : typeof odrive === "string"
+        ? typeof status === "string"
+          ? []
+          : [
+              {
+                faultKey: `odrive-status:${odrive}`,
+                label: "",
+                value:
+                  odrive === "waiting"
+                    ? "NO DATA"
+                    : odrive === "invalid"
+                      ? "INVALID DATA"
+                      : odrive === "invalidPrefix"
+                        ? "INVALID PREFIX"
+                        : "NOT CONFIGURED",
+                fullWidth: true,
+                latchable: odrive !== "waiting",
+              },
+            ]
+        : describeODriveErrors(activeErrors).flatMap((error) => [
+            {
+              faultKey: `odrive:${error}`,
+              label: "",
+              value: error,
+              fullWidth: true,
+              alert: bannerState === "error",
+            },
+            ...(error === "MISSING ESTIMATE"
+              ? [
+                  {
+                    faultKey: "odrive-detail:MISSING ESTIMATE",
+                    label: "",
+                    value: detail?.message ?? "WAITING",
+                    description: detail?.description,
+                    fullWidth: true,
+                    suberror: true,
+                    latchable: detail?.complete === true,
+                  },
+                ]
+              : []),
+          ]);
+
+  return {
+    activeErrors,
+    missingEstimate,
+    disarmReason,
+    indexState,
+    indexDetail,
+    detail,
+    bannerState,
+    rows: [...indexRows, ...statusErrorRows],
+  };
 }
 
 function emptyStatuses(config: TopicConfig): StatusMap {
@@ -258,7 +434,7 @@ function emptyStatuses(config: TopicConfig): StatusMap {
       key,
       Object.fromEntries(
         (["controller", "odrive"] as const).map((page) => {
-          const path = statusPath(config, key, page);
+          const path = statusPath(config, key);
           return [page, typeof path === "string" ? path : "waiting"];
         }),
       ),
@@ -267,68 +443,7 @@ function emptyStatuses(config: TopicConfig): StatusMap {
 }
 
 function numberValue(value: unknown): string {
-  if (value == undefined) {
-    return "--";
-  }
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return "INVALID";
-  }
-  return value.toPrecision(3);
-}
-
-function sampleStatus(
-  scenario: Scenario,
-  error: number,
-  elapsed: number,
-  index: number,
-  mode: "animated" | "static",
-): Status {
-  if (scenario === "noData") {
-    return "waiting";
-  }
-  const animationPhase = (Math.floor(elapsed / 4000) + index) % 3;
-  const simulatedScenario =
-    mode === "animated"
-      ? animationPhase === 0
-        ? "idle"
-        : animationPhase === 1
-          ? "running"
-          : "error"
-      : scenario;
-  const running = simulatedScenario === "running";
-  const phase = elapsed / 1000 + index;
-  const speed = running ? 2 + Math.sin(phase) * 0.25 : 0;
-  const torque = running ? 0.5 + Math.sin(phase) * 0.1 : 0;
-  const sample: ControllerStatus = {
-    pos_estimate: running ? (elapsed / 1000) * speed : 0,
-    vel_estimate: speed,
-    torque_target: torque,
-    torque_estimate: running ? torque * 0.95 : 0,
-    iq_setpoint: running ? 2.5 : 0,
-    iq_measured: running ? 2.4 : 0,
-    active_errors:
-      mode === "animated" ? (simulatedScenario === "error" ? (error !== 0 ? error : 1) : 0) : error,
-    axis_state: running ? 8 : 1,
-    procedure_result: 0,
-  };
-  return { ...sample };
-}
-
-function sampleODriveStatus(controller: Status, elapsed: number, index: number): Status {
-  if (typeof controller === "string") {
-    return controller;
-  }
-  const variation = Math.sin(elapsed / 1000 + index);
-  return {
-    bus_voltage: 48 + variation * 0.3,
-    bus_current: controller.axis_state === 8 ? 4 + variation * 0.5 : 0,
-    fet_temperature: 34 + index + variation,
-    motor_temperature: 38 + index + variation,
-    active_errors: controller.active_errors,
-    disarm_reason: 0,
-    electrical_power: controller.axis_state === 8 ? 190 + variation : 0,
-    mechanical_power: controller.axis_state === 8 ? 175 + variation : 0,
-  };
+  return formatStatusNumber(value);
 }
 
 function DisarmDetailProbe({
@@ -340,6 +455,7 @@ function DisarmDetailProbe({
   manualMode,
   simulatedValue,
   disarmReason,
+  requestId,
   duplicate,
   context,
   controlLocks,
@@ -353,6 +469,7 @@ function DisarmDetailProbe({
   manualMode: boolean;
   simulatedValue: number;
   disarmReason: number | undefined;
+  requestId: number | undefined;
   duplicate: boolean;
   context: PanelExtensionContext;
   controlLocks: Set<string>;
@@ -364,9 +481,18 @@ function DisarmDetailProbe({
       return;
     }
     let cancelled = false;
+    let finished = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    const report = (message: string, description = message): void => {
-      if (!cancelled) {
+    const report = (
+      message: string,
+      description = message,
+      state: "waiting" | "complete" = "complete",
+    ): void => {
+      if (!cancelled && !finished) {
+        if (state === "complete") {
+          finished = true;
+          clearTimeout(timeoutTimer);
+        }
         onDetail(drive, {
           prefix,
           firmware,
@@ -374,14 +500,16 @@ function DisarmDetailProbe({
           manualMode,
           disarmReason,
           simulatedValue,
+          requestId,
           message,
           description,
+          complete: state === "complete",
         });
       }
     };
     const service = statusTopic(prefix, "access_value");
     const start = (): void => {
-      if (cancelled) {
+      if (cancelled || finished) {
         return;
       }
       if (manualMode) {
@@ -421,12 +549,12 @@ function DisarmDetailProbe({
         return;
       }
       if (controlLocks.has(service)) {
-        report("WAITING FOR DRIVE");
+        report("WAITING FOR DRIVE", "Waiting for another ODrive service request", "waiting");
         retryTimer = setTimeout(start, 1000);
         return;
       }
       controlLocks.add(service);
-      report("WAITING FOR RESPONSE");
+      report("WAITING FOR RESPONSE", "Waiting for the ODrive service response", "waiting");
       void (async () => {
         try {
           const response = await context.callService!(
@@ -442,10 +570,14 @@ function DisarmDetailProbe({
         }
       })();
     };
+    const timeoutTimer = setTimeout(() => {
+      report("ERROR - DETAIL TIMEOUT", "The last disarm detail did not arrive within ten seconds");
+    }, 10000);
     start();
     return () => {
       cancelled = true;
       clearTimeout(retryTimer);
+      clearTimeout(timeoutTimer);
     };
   }, [
     active,
@@ -459,13 +591,126 @@ function DisarmDetailProbe({
     manualMode,
     onDetail,
     prefix,
+    requestId,
     simulatedValue,
+  ]);
+  return null;
+}
+
+function IndexStatusProbe({
+  drive,
+  enabled,
+  prefix,
+  firmware,
+  hardware,
+  manualMode,
+  manualFound,
+  duplicate,
+  context,
+  controlLocks,
+  onStatus,
+}: {
+  drive: DriveKey;
+  enabled: boolean;
+  prefix: string;
+  firmware: string;
+  hardware: string;
+  manualMode: boolean;
+  manualFound: boolean;
+  duplicate: boolean;
+  context: PanelExtensionContext;
+  controlLocks: Set<string>;
+  onStatus: (drive: DriveKey, status: IndexStatus | undefined) => void;
+}): null {
+  useEffect(() => {
+    if (!enabled) {
+      onStatus(drive, undefined);
+      return;
+    }
+
+    let cancelled = false;
+    const report = (state: IndexStatus["state"], detail: string): void => {
+      if (!cancelled) {
+        onStatus(drive, { prefix, firmware, hardware, manualMode, state, detail });
+      }
+    };
+
+    if (manualMode) {
+      report(
+        manualFound ? "found" : "missing",
+        `Simulated index status: ${manualFound ? "found" : "missing"}.`,
+      );
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const service = statusTopic(prefix, "access_value");
+    const endpoint = firmwareEndpoint(firmware, hardware, "axis0.pos_vel_mapper.n_index_events");
+    if (service === "unconfigured" || service === "invalidPrefix") {
+      report("error", "Configure a valid drive prefix to check the encoder index.");
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (duplicate) {
+      report("error", "Another drive uses the same access_value service.");
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!context.callService) {
+      report("error", "Index checking requires service-call support.");
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (endpoint?.type !== "uint32" || endpoint.access?.includes("r") !== true) {
+      report(
+        "error",
+        `Index event counter is unavailable for firmware ${firmware} and hardware ${hardware}.`,
+      );
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const stop = startIndexPolling({
+      service,
+      readCount: async () => {
+        const response = await context.callService!(
+          service,
+          valueRequest(endpoint.id, "uint32", "read", ""),
+        );
+        return BigInt(valueResponse(response, endpoint.id, "uint32", "read"));
+      },
+      controlLocks,
+      onStatus: report,
+    });
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, [
+    context,
+    controlLocks,
+    drive,
+    duplicate,
+    enabled,
+    firmware,
+    hardware,
+    manualFound,
+    manualMode,
+    onStatus,
+    prefix,
   ]);
   return null;
 }
 
 function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElement {
   const [config, setConfig] = useState<PanelConfig>(() => initialConfig(context.initialState));
+  const simulateConnectionLostRef = useRef(config.simulateConnectionLost);
+  simulateConnectionLostRef.current = config.simulateConnectionLost;
   const [statuses, setStatuses] = useState<StatusMap>(() => emptyStatuses(config));
   const [elapsed, setElapsed] = useState(0);
   const [accessTarget, setAccessTarget] = useState<{
@@ -478,9 +723,68 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
   >({});
   const [readDisplays, setReadDisplays] = useState<Record<string, ConfigurationReadDisplay>>({});
   const [disarmDetails, setDisarmDetails] = useState<Partial<Record<DriveKey, DisarmDetail>>>({});
+  const [indexStatuses, setIndexStatuses] = useState<Partial<Record<DriveKey, IndexStatus>>>({});
+  const [faultHistory, setFaultHistory] = useState<Partial<Record<DriveKey, FaultHistory>>>({});
+  const [focusedMetrics, setFocusedMetrics] = useState<Partial<Record<DriveKey, FocusedMetric>>>(
+    {},
+  );
+  const graphHistory = useRef<Record<DriveKey, GraphSample[]>>({
+    pitch1: [],
+    pitch2: [],
+    roll1: [],
+    roll2: [],
+  });
+  const [graphTime, setGraphTime] = useState(0);
+  const [pausedGraphTime, setPausedGraphTime] = useState<number>();
+  const pausedGraphTimeRef = useRef<number>();
+  const pendingGraphBreaks = useRef<Partial<Record<DriveKey, boolean>>>({});
+  const recordGraphSample = useCallback((key: DriveKey, sample: GraphSample) => {
+    if (pausedGraphTimeRef.current != undefined) {
+      return;
+    }
+    const previous = graphHistory.current[key];
+    const next = appendGraphSample(previous, {
+      ...sample,
+      breakBefore: pendingGraphBreaks.current[key],
+    });
+    if (next !== previous) {
+      graphHistory.current[key] = next;
+      delete pendingGraphBreaks.current[key];
+    }
+  }, []);
+  const staleStatusTimers = useMemo(() => new Map<string, number>(), []);
   const saveAdvertisements = useMemo(() => new Map<string, number>(), []);
   const controlLocks = useMemo(() => new Set<string>(), []);
   const simulatedConfiguration = useMemo<SimulatedConfiguration>(() => new Map(), []);
+  const clearStaleStatusTimers = useCallback(() => {
+    staleStatusTimers.forEach((timer) => {
+      window.clearTimeout(timer);
+    });
+    staleStatusTimers.clear();
+  }, [staleStatusTimers]);
+  const resetStatusStaleTimer = useCallback(
+    (key: DriveKey, page: StatusPage) => {
+      const timerKey = `${key}:${page}`;
+      const previous = staleStatusTimers.get(timerKey);
+      if (previous != undefined) {
+        window.clearTimeout(previous);
+      }
+      const timer = window.setTimeout(() => {
+        staleStatusTimers.delete(timerKey);
+        setStatuses((current) => {
+          if (current[key][page] === "waiting") {
+            return current;
+          }
+          return {
+            ...current,
+            [key]: { ...current[key], [page]: "waiting" },
+          };
+        });
+      }, STATUS_STALE_TIMEOUT_MS);
+      staleStatusTimers.set(timerKey, timer);
+    },
+    [staleStatusTimers],
+  );
   const onFirmwareStatus = useCallback(
     (drive: string, prefix: string, label: string, detail: string) => {
       setFirmwareStatus((current) => ({ ...current, [drive]: { prefix, label, detail } }));
@@ -491,6 +795,17 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
     setReadDisplays((current) => ({ ...current, [result.drive]: result }));
   }, []);
   const onDisarmDetail = useCallback((key: DriveKey, detail: DisarmDetail | undefined) => {
+    if (detail?.requestId != undefined) {
+      const source = JSON.stringify([detail.manualMode, detail.prefix]);
+      setFaultHistory((current) => {
+        const history = current[key];
+        if (history?.source !== source) {
+          return current;
+        }
+        const next = updateHistoricalDetail(history, detail.requestId!, detail);
+        return next === history ? current : { ...current, [key]: next };
+      });
+    }
     setDisarmDetails((current) => {
       if (detail) {
         return { ...current, [key]: detail };
@@ -503,11 +818,32 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       return next;
     });
   }, []);
-  const { prefixes, legacyControllerPaths, statusSource } = config;
-  const topicConfig = useMemo(
-    () => ({ prefixes, legacyControllerPaths, statusSource }),
-    [prefixes, legacyControllerPaths, statusSource],
-  );
+  const onIndexStatus = useCallback((key: DriveKey, status: IndexStatus | undefined) => {
+    setIndexStatuses((current) => {
+      if (status == undefined) {
+        if (current[key] == undefined) {
+          return current;
+        }
+        const next = { ...current };
+        delete next[key];
+        return next;
+      }
+      const previous = current[key];
+      if (
+        previous?.prefix === status.prefix &&
+        previous.firmware === status.firmware &&
+        previous.hardware === status.hardware &&
+        previous.manualMode === status.manualMode &&
+        previous.state === status.state &&
+        previous.detail === status.detail
+      ) {
+        return current;
+      }
+      return { ...current, [key]: status };
+    });
+  }, []);
+  const { prefixes } = config;
+  const topicConfig = useMemo(() => ({ prefixes }), [prefixes]);
 
   const actionHandler = useCallback((action: SettingsTreeAction) => {
     if (action.action === "perform-node-action") {
@@ -565,25 +901,42 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       }));
       return;
     }
-    if (typeof key !== "string") {
+    if (
+      group === "developer" &&
+      key === "index" &&
+      isDriveKey(drive) &&
+      field === "found" &&
+      typeof value === "boolean"
+    ) {
+      setConfig((current) => ({
+        ...current,
+        manualIndexFound: { ...current.manualIndexFound, [drive]: value },
+      }));
       return;
     }
     if (
-      group === "topics" &&
-      key === "statusSource" &&
-      (value === "advanced" || value === "standard")
+      group === "developer" &&
+      key === "connectionLoss" &&
+      isDriveKey(drive) &&
+      field === "enabled" &&
+      typeof value === "boolean"
     ) {
-      setConfig((current) => ({ ...current, statusSource: value }));
+      setConfig((current) => ({
+        ...current,
+        simulateConnectionLost: { ...current.simulateConnectionLost, [drive]: value },
+      }));
+      return;
+    }
+    if (typeof key !== "string") {
+      return;
+    }
+    if (group === "indexMonitoring" && isDriveKey(key) && typeof value === "boolean") {
+      setConfig((current) => ({
+        ...current,
+        indexCheckEnabled: { ...current.indexCheckEnabled, [key]: value },
+      }));
     } else if (group === "topics" && isDriveKey(key) && typeof value === "string") {
-      setConfig((current) => {
-        const remainingLegacyPaths = { ...current.legacyControllerPaths };
-        delete remainingLegacyPaths[key];
-        return {
-          ...current,
-          prefixes: { ...current.prefixes, [key]: value },
-          legacyControllerPaths: remainingLegacyPaths,
-        };
-      });
+      setConfig((current) => ({ ...current, prefixes: { ...current.prefixes, [key]: value } }));
     } else if (
       group === "developer" &&
       isDriveKey(key) &&
@@ -622,9 +975,18 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
           label: driveLabels[key],
           input: "string",
           value: config.prefixes[key],
-          help: config.legacyControllerPaths[key]
-            ? `Legacy controller path ${config.legacyControllerPaths[key]} is retained for separate status topics. Set a prefix to replace it.`
-            : "ODrive topic and service prefix.",
+          help: "ODrive topic and service prefix. Status is read from <prefix>/odrive_status_advanced.",
+        },
+      ]),
+    );
+    const indexFields = Object.fromEntries(
+      driveKeys.map((key): [string, SettingsTreeField] => [
+        key,
+        {
+          label: driveLabels[key],
+          input: "boolean",
+          value: config.indexCheckEnabled[key],
+          help: "Polls the ODrive index event counter once per second. Disable when this drive does not use an index.",
         },
       ]),
     );
@@ -644,19 +1006,11 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       nodes: {
         topics: {
           label: "ODrive Topic Prefixes",
-          fields: {
-            statusSource: {
-              label: "Status Source",
-              input: "select",
-              value: config.statusSource,
-              options: [
-                { label: "Advanced status", value: "advanced" },
-                { label: "Separate status topics", value: "standard" },
-              ],
-              help: "Advanced status requires all status CAN messages and power messages to be enabled.",
-            },
-            ...topicFields,
-          },
+          fields: topicFields,
+        },
+        indexMonitoring: {
+          label: "Index Monitoring",
+          fields: indexFields,
         },
         appearance: {
           label: "Appearance",
@@ -690,7 +1044,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
               label: "Animate Sample Data",
               input: "boolean",
               value: config.simulate,
-              help: "Cycles idle, closed loop and error every 4 seconds in manual mode; No Data stays unchanged. Disabled on reload.",
+              help: "Animates signed telemetry in manual mode without changing the selected drive scenario or error. Disabled on reload.",
             },
             ...scenarioFields,
           },
@@ -728,7 +1082,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                           value: option.value,
                           label: `${option.value} - ${option.label}`,
                         })),
-                        help: "Choose a single error flag for manual mode. Scenarios reset this value except No Data. Animation uses it in the error phase, or 1 when set to 0.",
+                        help: "Choose a single error flag for manual mode. Scenarios reset this value except No Data.",
                       },
                       detail: {
                         label: "Simulated Last Disarm Detail",
@@ -745,6 +1099,44 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                 ]),
               ),
             },
+            index: {
+              label: "Simulated Index Status",
+              children: Object.fromEntries(
+                driveKeys.map((key) => [
+                  key,
+                  {
+                    label: driveTitles[key],
+                    fields: {
+                      found: {
+                        label: "Index Found",
+                        input: "boolean",
+                        value: config.manualIndexFound[key],
+                        help: "Manual mode only; no robot messages are sent.",
+                      },
+                    },
+                  },
+                ]),
+              ),
+            },
+            connectionLoss: {
+              label: "Simulated Connection Loss",
+              children: Object.fromEntries(
+                driveKeys.map((key) => [
+                  key,
+                  {
+                    label: driveTitles[key],
+                    fields: {
+                      enabled: {
+                        label: "Simulate Connection Lost",
+                        input: "boolean",
+                        value: config.simulateConnectionLost[key],
+                        help: "Live mode ignores this drive's status messages and shows NO DATA after three seconds. Manual mode shows NO DATA immediately.",
+                      },
+                    },
+                  },
+                ]),
+              ),
+            },
           },
         },
       },
@@ -752,53 +1144,170 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
   }, [actionHandler, config, context]);
 
   useEffect(() => {
+    graphHistory.current = { pitch1: [], pitch2: [], roll1: [], roll2: [] };
+    pendingGraphBreaks.current = {};
+    pausedGraphTimeRef.current = undefined;
+    setPausedGraphTime(undefined);
+    setGraphTime(0);
     const topics = [
       ...new Set(
-        driveKeys.flatMap((key) =>
-          (["controller", "odrive"] as const).flatMap((page) => {
-            const path = statusPath(topicConfig, key, page);
-            return typeof path === "string" ? [] : [path.topic];
-          }),
-        ),
+        driveKeys.flatMap((key) => {
+          const path = statusPath(topicConfig, key);
+          return typeof path === "string" ? [] : [path.topic];
+        }),
       ),
     ];
     context.subscribe(config.manualMode ? [] : topics.map((topic) => ({ topic })));
     setStatuses(emptyStatuses(topicConfig));
-  }, [topicConfig, config.manualMode, context]);
+    return () => {
+      clearStaleStatusTimers();
+    };
+  }, [topicConfig, config.manualMode, context, clearStaleStatusTimers]);
 
   useLayoutEffect(() => {
     context.onRender = (renderState, done) => {
-      if (
-        !config.manualMode &&
-        (renderState.didSeek === true || (renderState.currentFrame?.length ?? 0) > 0)
-      ) {
-        setStatuses((current) => {
-          const next = renderState.didSeek === true ? emptyStatuses(topicConfig) : { ...current };
-          for (const event of renderState.currentFrame ?? []) {
-            for (const key of driveKeys) {
+      if (!config.manualMode) {
+        if (renderState.didSeek === true) {
+          graphHistory.current = { pitch1: [], pitch2: [], roll1: [], roll2: [] };
+          pendingGraphBreaks.current = {};
+          pausedGraphTimeRef.current = undefined;
+          setPausedGraphTime(undefined);
+        }
+        let latestTime: number | undefined;
+        const updates: { key: DriveKey; page: StatusPage; status: Status }[] = [];
+        const observations: { key: DriveKey; status: Status }[] = [];
+        for (const event of renderState.currentFrame ?? []) {
+          for (const key of driveKeys) {
+            if (simulateConnectionLostRef.current[key]) {
+              continue;
+            }
+            const path = statusPath(topicConfig, key);
+            if (typeof path !== "string" && path.topic === event.topic) {
+              const time = event.receiveTime.sec * 1000 + event.receiveTime.nsec / 1e6;
+              latestTime = latestTime == undefined ? time : Math.max(latestTime, time);
+              const graphStatus = readStatus(event.message, path.fields, [
+                ...controllerFields,
+                ...odriveFields,
+              ]);
+              recordGraphSample(key, {
+                time,
+                values: typeof graphStatus === "string" ? {} : graphStatus,
+              });
               for (const page of ["controller", "odrive"] as const) {
-                const path = statusPath(topicConfig, key, page);
-                if (typeof path !== "string" && path.topic === event.topic) {
-                  next[key] = {
-                    ...next[key],
-                    [page]: readStatus(
-                      event.message,
-                      path.fields,
-                      page === "controller" ? controllerFields : odriveFields,
-                    ),
-                  };
+                const status = readStatus(
+                  event.message,
+                  path.fields,
+                  page === "controller" ? controllerFields : odriveFields,
+                );
+                updates.push({
+                  key,
+                  page,
+                  status,
+                });
+                if (page === "odrive") {
+                  observations.push({ key, status });
                 }
               }
             }
           }
-          return next;
+        }
+        const time = renderState.currentTime
+          ? renderState.currentTime.sec * 1000 + renderState.currentTime.nsec / 1e6
+          : latestTime;
+        if (time != undefined && Number.isFinite(time)) {
+          setGraphTime((current) =>
+            renderState.didSeek === true || Math.abs(time - current) >= 200 ? time : current,
+          );
+        } else if (renderState.didSeek === true) {
+          setGraphTime(0);
+        }
+        if (renderState.didSeek === true) {
+          clearStaleStatusTimers();
+          for (const key of driveKeys) {
+            if (simulateConnectionLostRef.current[key]) {
+              resetStatusStaleTimer(key, "controller");
+              resetStatusStaleTimer(key, "odrive");
+            }
+          }
+        }
+        updates.forEach(({ key, page }) => {
+          resetStatusStaleTimer(key, page);
         });
+        if (observations.length > 0) {
+          setFaultHistory((current) => {
+            const next = { ...current };
+            for (const { key, status } of observations) {
+              const source = JSON.stringify([false, topicConfig.prefixes[key]]);
+              const previous = next[key]?.source === source ? next[key] : newFaultHistory(source);
+              next[key] =
+                typeof status === "string"
+                  ? previous
+                  : observeFaultStatus(previous, status.active_errors, status.disarm_reason);
+            }
+            return next;
+          });
+        }
+        if (renderState.didSeek === true || updates.length > 0) {
+          setStatuses((current) => {
+            const next = renderState.didSeek === true ? emptyStatuses(topicConfig) : { ...current };
+            for (const update of updates) {
+              next[update.key] = {
+                ...next[update.key],
+                [update.page]: update.status,
+              };
+            }
+            return next;
+          });
+        }
       }
       done();
     };
     context.watch("currentFrame");
     context.watch("didSeek");
-  }, [topicConfig, config.manualMode, context]);
+    context.watch("currentTime");
+    return () => {
+      clearStaleStatusTimers();
+    };
+  }, [
+    topicConfig,
+    config.manualMode,
+    context,
+    clearStaleStatusTimers,
+    resetStatusStaleTimer,
+    recordGraphSample,
+  ]);
+
+  useEffect(() => {
+    if (config.manualMode) {
+      return;
+    }
+    for (const key of driveKeys) {
+      if (config.simulateConnectionLost[key]) {
+        resetStatusStaleTimer(key, "controller");
+        resetStatusStaleTimer(key, "odrive");
+      }
+    }
+    return () => {
+      for (const key of driveKeys) {
+        if (config.simulateConnectionLost[key]) {
+          for (const page of ["controller", "odrive"] as const) {
+            const timerKey = `${key}:${page}`;
+            const timer = staleStatusTimers.get(timerKey);
+            if (timer != undefined) {
+              window.clearTimeout(timer);
+              staleStatusTimers.delete(timerKey);
+            }
+          }
+        }
+      }
+    };
+  }, [
+    config.manualMode,
+    config.simulateConnectionLost,
+    resetStatusStaleTimer,
+    staleStatusTimers,
+    topicConfig,
+  ]);
 
   useEffect(() => {
     if (!config.manualMode || !config.simulate) {
@@ -817,10 +1326,13 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
   const fontFamily = config.useNasalization
     ? '"Nasalization", "Cascadia Code", "IBM Plex Mono", monospace'
     : '"Cascadia Code", "IBM Plex Mono", monospace';
-  const displayedStatuses = useMemo(
+  const displayedStatuses = useMemo<Record<StatusPage, Status>[]>(
     () =>
       driveKeys.map((key, index) => {
         if (config.manualMode) {
+          if (config.simulateConnectionLost[key]) {
+            return { controller: "waiting" as const, odrive: "waiting" as const };
+          }
           const controller = sampleStatus(
             config.scenarios[key],
             config.manualErrors[key],
@@ -828,23 +1340,130 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
             index,
             config.simulate ? "animated" : "static",
           );
-          return { controller, odrive: sampleODriveStatus(controller, elapsed, index) };
+          return {
+            controller,
+            odrive: sampleODriveStatus(
+              controller,
+              elapsed,
+              index,
+              config.simulate ? "animated" : "static",
+            ),
+          };
         }
         return statuses[key];
       }),
-    [config.manualMode, config.manualErrors, config.scenarios, config.simulate, elapsed, statuses],
+    [
+      config.manualMode,
+      config.manualErrors,
+      config.scenarios,
+      config.simulate,
+      config.simulateConnectionLost,
+      elapsed,
+      statuses,
+    ],
   );
+  const manualStatusesRef = useRef(displayedStatuses);
+  manualStatusesRef.current = displayedStatuses;
+  useEffect(() => {
+    if (!config.manualMode) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const time = Date.now();
+      driveKeys.forEach((key, index) => {
+        const { controller, odrive } = manualStatusesRef.current[index]!;
+        recordGraphSample(key, {
+          time,
+          values: {
+            ...(typeof controller === "string" ? {} : controller),
+            ...(typeof odrive === "string" ? {} : odrive),
+          },
+        });
+      });
+      setGraphTime(time);
+    }, 200);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [config.manualMode, recordGraphSample]);
+  useEffect(() => {
+    const invalidFocuses = driveKeys.filter((key, index) => {
+      const focused = focusedMetrics[key];
+      return (
+        focused != undefined &&
+        (config.pages[key] !== focused.page ||
+          (focused.mode === "value" &&
+            typeof displayedStatuses[index]?.[focused.page] === "string"))
+      );
+    });
+    if (invalidFocuses.length > 0) {
+      setFocusedMetrics((current) => {
+        const next = { ...current };
+        for (const key of invalidFocuses) {
+          delete next[key];
+        }
+        return next;
+      });
+    }
+  }, [config.pages, displayedStatuses, focusedMetrics]);
+  const driveFaultInfos = useMemo(
+    () =>
+      driveKeys.map((key, index) => {
+        const { controller, odrive } = displayedStatuses[index]!;
+        return driveFaultInfo(key, config, controller, odrive, indexStatuses, disarmDetails);
+      }),
+    [config, displayedStatuses, indexStatuses, disarmDetails],
+  );
+  useEffect(() => {
+    setFaultHistory((current) => {
+      let next = current;
+      driveKeys.forEach((key, index) => {
+        const source = faultHistorySource(config, key);
+        const previous = current[key]?.source === source ? current[key] : newFaultHistory(source);
+        const odrive = displayedStatuses[index]!.odrive;
+        const observed =
+          config.manualMode && typeof odrive !== "string"
+            ? observeFaultStatus(previous, odrive.active_errors, odrive.disarm_reason)
+            : previous;
+        const rows = mergeLatchedFaultRows(
+          observed.rows,
+          latchableFaultRows(driveFaultInfos[index]!.rows),
+        );
+        if (
+          current[key] !== previous ||
+          observed !== previous ||
+          rows.length !== previous.rows.length ||
+          rows.some((row, rowIndex) => row !== previous.rows[rowIndex])
+        ) {
+          if (next === current) {
+            next = { ...current };
+          }
+          next[key] = { ...observed, rows };
+        }
+      });
+      return next;
+    });
+  }, [config, displayedStatuses, driveFaultInfos]);
+  const displayedFaultRows = useMemo(
+    () =>
+      driveKeys.map((key, index) => {
+        const source = faultHistorySource(config, key);
+        const history = faultHistory[key];
+        return orderFaultRowsBySeverity(
+          mergeLatchedFaultRows(
+            history?.source === source ? history.rows : [],
+            driveFaultInfos[index]!.rows,
+          ),
+        );
+      }),
+    [config, faultHistory, driveFaultInfos],
+  );
+  const errorLineHeight = Math.max(12, Math.ceil(config.fontSize * 0.55 * 1.2));
   const rowMinHeight = (start: number): number =>
     Math.max(
-      ...displayedStatuses
+      ...displayedFaultRows
         .slice(start, start + 2)
-        .map(({ odrive }) =>
-          typeof odrive === "string"
-            ? 240
-            : 240 +
-              Math.max(0, describeODriveErrors(odrive.active_errors).length - 1) * 18 +
-              (hasMissingEstimate(odrive.active_errors) ? 18 : 0),
-        ),
+        .map((rows) => 240 + Math.max(0, rows.length - 1) * errorLineHeight),
     );
 
   return (
@@ -896,82 +1515,41 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
               ? lastRead
               : undefined;
           const status = page === "controller" ? controller : odrive;
-          const activeErrors = typeof odrive === "string" ? undefined : odrive.active_errors;
-          const missingEstimate = hasMissingEstimate(activeErrors);
-          const rawDisarm = typeof odrive === "string" ? undefined : odrive.disarm_reason;
-          const disarmReason =
-            typeof rawDisarm === "number" &&
-            Number.isInteger(rawDisarm) &&
-            rawDisarm >= 0 &&
-            rawDisarm <= 0xffffffff
-              ? rawDisarm
-              : undefined;
+          const faultInfo = driveFaultInfos[index]!;
+          const { missingEstimate, disarmReason, bannerState } = faultInfo;
+          const errorRows = displayedFaultRows[index]!;
+          const faultSource = faultHistorySource(config, key);
+          const history = faultHistory[key]?.source === faultSource ? faultHistory[key] : undefined;
+          const detailRequest = history?.detailRequest;
+          const clearFaultHistory = (): void => {
+            setFaultHistory((current) => ({
+              ...current,
+              [key]: clearFaultHistoryState(
+                current[key]?.source === faultSource ? current[key] : newFaultHistory(faultSource),
+                latchableFaultRows(faultInfo.rows),
+              ),
+            }));
+          };
           const service = statusTopic(config.prefixes[key], "access_value");
           const duplicate = driveKeys.some(
             (other) =>
               other !== key && statusTopic(config.prefixes[other], "access_value") === service,
           );
-          const savedDetail = disarmDetails[key];
-          const detail =
-            missingEstimate &&
-            typeof odrive !== "string" &&
-            savedDetail?.prefix === config.prefixes[key] &&
-            savedDetail.firmware === config.firmware[key] &&
-            savedDetail.hardware === config.hardware[key] &&
-            savedDetail.manualMode === config.manualMode &&
-            savedDetail.disarmReason === disarmReason &&
-            (!config.manualMode || savedDetail.simulatedValue === config.manualDetails[key])
-              ? savedDetail
-              : undefined;
-          const bannerState = odriveBannerState(
-            typeof controller === "string" ? undefined : controller.axis_state,
-            activeErrors,
-          );
-          const errorRows: ReadoutRow[] =
-            activeErrors === 0
-              ? []
-              : typeof odrive === "string"
-                ? typeof status === "string"
-                  ? []
-                  : [
-                      {
-                        label: "ERROR STATUS",
-                        value:
-                          odrive === "waiting"
-                            ? "NO DATA"
-                            : odrive === "invalid"
-                              ? "INVALID DATA"
-                              : odrive === "invalidPrefix"
-                                ? "INVALID PREFIX"
-                                : "NOT CONFIGURED",
-                        fullWidth: true,
-                      },
-                    ]
-                : describeODriveErrors(activeErrors).flatMap((error) => [
-                    {
-                      label: bannerState === "error" ? "ERROR" : "ERROR STATUS",
-                      value: error,
-                      fullWidth: true,
-                      alert: bannerState === "error",
-                    },
-                    ...(error === "MISSING ESTIMATE"
-                      ? [
-                          {
-                            label: "SUBERROR",
-                            value: detail?.message ?? "WAITING",
-                            description: detail?.description,
-                            fullWidth: true,
-                            suberror: true,
-                          },
-                        ]
-                      : []),
-                  ]);
-          const bannerColor = {
-            idle: AXIS_IDLE_COLOR,
-            closedLoop: AXIS_CLOSED_LOOP_COLOR,
-            error: WARNING_YELLOW,
-            unknown: "#616161",
-          }[bannerState];
+          const hasWarning = errorRows.some((row) => row.alert === true);
+          const hasCaution = errorRows.some((row) => row.caution === true || row.suberror === true);
+          const bannerColor =
+            status === "waiting"
+              ? "#616161"
+              : hasWarning
+                ? ODRIVE_TITLE_WARNING_RED
+                : hasCaution
+                  ? WARNING_YELLOW
+                  : {
+                      idle: AXIS_IDLE_COLOR,
+                      closedLoop: AXIS_CLOSED_LOOP_COLOR,
+                      error: WARNING_YELLOW,
+                      unknown: "#616161",
+                    }[bannerState];
           const dataGroups: ReadoutGroup[] =
             typeof status === "string"
               ? [
@@ -999,9 +1577,15 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                       key: "motion",
                       title: "MOTION",
                       rows: [
-                        { label: "POSITION", value: numberValue(status.pos_estimate), unit: "rev" },
+                        {
+                          label: "POSITION",
+                          field: "pos_estimate",
+                          value: numberValue(status.pos_estimate),
+                          unit: "rev",
+                        },
                         {
                           label: "VELOCITY",
+                          field: "vel_estimate",
                           value: numberValue(status.vel_estimate),
                           unit: "rev/s",
                         },
@@ -1011,9 +1595,15 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                       key: "torque",
                       title: "TORQUE",
                       rows: [
-                        { label: "TARGET", value: numberValue(status.torque_target), unit: "Nm" },
+                        {
+                          label: "TARGET",
+                          field: "torque_target",
+                          value: numberValue(status.torque_target),
+                          unit: "Nm",
+                        },
                         {
                           label: "ESTIMATE",
+                          field: "torque_estimate",
                           value: numberValue(status.torque_estimate),
                           unit: "Nm",
                         },
@@ -1023,8 +1613,18 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                       key: "current",
                       title: "CURRENT",
                       rows: [
-                        { label: "IQ SET", value: numberValue(status.iq_setpoint), unit: "A" },
-                        { label: "IQ MEASURED", value: numberValue(status.iq_measured), unit: "A" },
+                        {
+                          label: "IQ SET",
+                          field: "iq_setpoint",
+                          value: numberValue(status.iq_setpoint),
+                          unit: "A",
+                        },
+                        {
+                          label: "IQ MEASURED",
+                          field: "iq_measured",
+                          value: numberValue(status.iq_measured),
+                          unit: "A",
+                        },
                       ],
                     },
                   ]
@@ -1033,8 +1633,18 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                       key: "bus",
                       title: "DC BUS",
                       rows: [
-                        { label: "VOLTAGE", value: numberValue(status.bus_voltage), unit: "V" },
-                        { label: "CURRENT", value: numberValue(status.bus_current), unit: "A" },
+                        {
+                          label: "VOLTAGE",
+                          field: "bus_voltage",
+                          value: numberValue(status.bus_voltage),
+                          unit: "V",
+                        },
+                        {
+                          label: "CURRENT",
+                          field: "bus_current",
+                          value: numberValue(status.bus_current),
+                          unit: "A",
+                        },
                       ],
                     },
                     {
@@ -1043,40 +1653,54 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                       rows: [
                         {
                           label: "FET",
+                          field: "fet_temperature",
                           value: numberValue(status.fet_temperature),
                           unit: "\u00b0C",
                         },
                         {
                           label: "MOTOR",
+                          field: "motor_temperature",
                           value: numberValue(status.motor_temperature),
                           unit: "\u00b0C",
                         },
                       ],
                     },
-                    ...(config.statusSource === "advanced"
-                      ? [
-                          {
-                            key: "power",
-                            title: "POWER",
-                            rows: [
-                              {
-                                label: "ELECTRICAL",
-                                value: numberValue(status.electrical_power),
-                                unit: "W",
-                              },
-                              {
-                                label: "MECHANICAL",
-                                value: numberValue(status.mechanical_power),
-                                unit: "W",
-                              },
-                            ],
-                          },
-                        ]
-                      : []),
+                    {
+                      key: "power",
+                      title: "POWER",
+                      rows: [
+                        {
+                          label: "ELECTRICAL",
+                          field: "electrical_power",
+                          value: numberValue(status.electrical_power),
+                          unit: "W",
+                        },
+                        {
+                          label: "MECHANICAL",
+                          field: "mechanical_power",
+                          value: numberValue(status.mechanical_power),
+                          unit: "W",
+                        },
+                      ],
+                    },
                   ];
+          const focusedMetric = focusedMetrics[key];
+          const focusedGroup =
+            focusedMetric?.page === page
+              ? dataGroups.find((group) => group.key === focusedMetric.group)
+              : undefined;
+          const focusedRow = focusedGroup?.rows.find((row) => row.label === focusedMetric?.label);
           const groups: ReadoutGroup[] = [
             ...(errorRows.length > 0 ? [{ key: "errors", rows: errorRows }] : []),
-            ...dataGroups,
+            ...(focusedGroup && focusedRow
+              ? [
+                  {
+                    key: "focusedMetric",
+                    title: `${focusedGroup.title ?? focusedGroup.key} / ${focusedRow.label}`,
+                    rows: [focusedRow],
+                  },
+                ]
+              : dataGroups),
           ];
           return (
             <article
@@ -1097,17 +1721,31 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
             >
               <DisarmDetailProbe
                 drive={key}
-                active={missingEstimate}
+                active={missingEstimate || (detailRequest != undefined && !detailRequest.complete)}
                 prefix={config.prefixes[key]}
                 firmware={config.firmware[key]}
                 hardware={config.hardware[key]}
                 manualMode={config.manualMode}
                 simulatedValue={config.manualMode ? config.manualDetails[key] : 0}
-                disarmReason={disarmReason}
+                disarmReason={detailRequest?.reason ?? disarmReason}
+                requestId={detailRequest?.id}
                 duplicate={duplicate}
                 context={context}
                 controlLocks={controlLocks}
                 onDetail={onDisarmDetail}
+              />
+              <IndexStatusProbe
+                drive={key}
+                enabled={config.indexCheckEnabled[key]}
+                prefix={config.prefixes[key]}
+                firmware={config.firmware[key]}
+                hardware={config.hardware[key]}
+                manualMode={config.manualMode}
+                manualFound={config.manualIndexFound[key]}
+                duplicate={duplicate}
+                context={context}
+                controlLocks={controlLocks}
+                onStatus={onIndexStatus}
               />
               <div
                 style={{
@@ -1192,13 +1830,14 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                 <button
                   type="button"
                   aria-label={`Show ${driveTitles[key]} page on all drives`}
-                  title="Show this page on all drives"
+                  title="Link all drives to this page and clear zoom"
                   onClick={() => {
                     if (page !== "controls") {
                       setAccessTarget((current) =>
                         current?.running === true ? current : undefined,
                       );
                     }
+                    setFocusedMetrics({});
                     setConfig((current) => ({
                       ...current,
                       pages: {
@@ -1335,113 +1974,457 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                 />
               </div>
               {page !== "controls" &&
-                groups.map((group) => (
-                  <div
-                    key={group.key}
-                    style={{
-                      flex: `${group.rows.length + (group.title ? 0.8 : 0)} 1 0`,
-                      minHeight: 0,
-                      padding: "0 4px",
-                      borderRadius: "2px",
-                      background: "#151a1c",
-                      display: "grid",
-                      gridTemplateRows: `${group.title ? "minmax(10px, 0.8fr) " : ""}repeat(${group.rows.length}, minmax(0, 1fr))`,
-                      gap: "2px",
-                    }}
-                  >
-                    {group.title && (
-                      <div
-                        aria-hidden="true"
-                        style={{ display: "flex", alignItems: "center", gap: "6px", minHeight: 0 }}
-                      >
-                        <div style={{ width: "fit-content", maxWidth: "50%", height: "100%" }}>
-                          <FitText
-                            text={group.title}
-                            accessibleLabel={group.title}
-                            color="#78d1d6"
-                            maxFontSize={Math.round(config.fontSize * 0.42)}
-                            fontFamily={fontFamily}
-                            noWrap
-                            align="left"
-                          />
-                        </div>
-                        <span style={{ flex: 1, height: "1px", background: "#52777c" }} />
-                      </div>
-                    )}
-                    {group.rows.map((row, rowIndex) => {
-                      const value = `${row.value}${row.unit ? ` ${row.unit}` : ""}`;
-                      const text = row.label ? `${row.label}: ${value}` : value;
-                      const description =
-                        row.description != undefined ? `${row.label}: ${row.description}` : text;
-                      const accessibleLabel = `${driveTitles[key]}: ${
-                        group.title ? `${group.title} ` : ""
-                      }${description}`;
-                      return row.fullWidth === true ? (
-                        <div
-                          key={rowIndex}
-                          style={{ minWidth: 0, minHeight: 0 }}
-                          title={
-                            row.suberror === true
-                              ? config.manualMode
-                                ? `${description}. Simulated last disarm detail.`
-                                : `${description}. Historical last disarm detail; it may not explain the current error.`
-                              : undefined
-                          }
-                        >
-                          <FitText
-                            text={text}
-                            accessibleLabel={accessibleLabel}
-                            color={
-                              row.suberror === true
-                                ? WARNING_YELLOW
-                                : row.alert === true
-                                  ? "#ff6b6b"
-                                  : undefined
+                groups.map((group) => {
+                  const renderedMetric = group.rows[0];
+                  const focusedTitle = group.title ?? "focused metric";
+                  const focusedValue = renderedMetric?.value ?? "--";
+                  const focusedUnit = renderedMetric?.unit;
+                  const graphTitle =
+                    focusedMetric?.group === "motion" || focusedMetric?.group === "current"
+                      ? renderedMetric?.label
+                      : `${focusedGroup?.title ?? ""} ${renderedMetric?.label ?? ""}`.trim();
+                  return (
+                    <div
+                      key={group.key}
+                      role={group.key === "errors" ? "button" : undefined}
+                      tabIndex={group.key === "errors" ? 0 : undefined}
+                      aria-label={
+                        group.key === "errors"
+                          ? `Clear latched errors for ${driveTitles[key]}. Active errors will remain.`
+                          : undefined
+                      }
+                      title={
+                        group.key === "errors"
+                          ? "Click to clear latched errors. Active errors will remain."
+                          : undefined
+                      }
+                      onClick={group.key === "errors" ? clearFaultHistory : undefined}
+                      onKeyDown={
+                        group.key === "errors"
+                          ? (event) => {
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                clearFaultHistory();
+                              }
                             }
-                            maxFontSize={Math.round(config.fontSize * 0.55)}
-                            minFontSize={row.suberror === true ? 5 : undefined}
-                            fontFamily={fontFamily}
-                            noWrap
-                            align={row.label ? "left" : "center"}
-                            uppercase={false}
-                          />
-                        </div>
-                      ) : (
+                          : undefined
+                      }
+                      style={{
+                        flex:
+                          group.key === "errors"
+                            ? "0 0 auto"
+                            : group.key === "focusedMetric"
+                              ? "1 1 0"
+                              : `${group.rows.length + (group.title ? 0.8 : 0)} 1 0`,
+                        minHeight: 0,
+                        padding: "0 4px",
+                        borderRadius: "2px",
+                        background: "#151a1c",
+                        cursor: group.key === "errors" ? "pointer" : undefined,
+                        display: "grid",
+                        gridTemplateRows:
+                          group.key === "errors"
+                            ? `repeat(${group.rows.length}, ${errorLineHeight}px)`
+                            : group.key === "focusedMetric"
+                              ? "minmax(0, 1fr)"
+                              : `${group.title ? "minmax(10px, 0.8fr) " : ""}repeat(${group.rows.length}, minmax(0, 1fr))`,
+                        gap: group.key === "errors" || group.key === "focusedMetric" ? 0 : "2px",
+                      }}
+                    >
+                      {group.key === "focusedMetric" ? (
                         <div
-                          key={rowIndex}
                           style={{
-                            display: "grid",
-                            gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-                            gap: "4px",
+                            width: "100%",
+                            height: "100%",
+                            minWidth: 0,
                             minHeight: 0,
+                            padding: focusedMetric?.mode === "graph" ? "4px" : "8px",
+                            borderRadius: "2px",
+                            background: "transparent",
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "stretch",
+                            justifyContent: "center",
                           }}
                         >
-                          <div aria-hidden="true" style={{ minWidth: 0, minHeight: 0 }}>
-                            <FitText
-                              text={`${row.label}:`}
-                              accessibleLabel={row.label}
-                              color="#a8c3c6"
-                              maxFontSize={Math.round(config.fontSize * 0.55)}
-                              fontFamily={fontFamily}
-                              noWrap
-                              align="left"
-                              uppercase={false}
-                            />
+                          <div
+                            style={{
+                              flex: focusedMetric?.mode === "graph" ? "0 0 20px" : "0 0 20%",
+                              minWidth: 0,
+                              minHeight: 0,
+                              display: "flex",
+                              gap: "4px",
+                            }}
+                          >
+                            {focusedMetric?.mode === "graph" && (
+                              <div aria-hidden="true" style={{ flex: "0 1 52px", minWidth: 0 }} />
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`${focusedMetric?.mode === "graph" ? "Graph" : "Zoom"} ${focusedTitle} on all drive quadrants`}
+                              title="Link all drives to this page and measurement"
+                              onClick={() => {
+                                if (!focusedMetric) {
+                                  return;
+                                }
+                                const synchronizedMetric: FocusedMetric = {
+                                  page,
+                                  group: focusedMetric.group,
+                                  label: focusedMetric.label,
+                                  mode: focusedMetric.mode,
+                                };
+                                setAccessTarget((current) =>
+                                  current?.running === true ? current : undefined,
+                                );
+                                setConfig((current) => ({
+                                  ...current,
+                                  pages: {
+                                    pitch1: page,
+                                    pitch2: page,
+                                    roll1: page,
+                                    roll2: page,
+                                  },
+                                }));
+                                setFocusedMetrics({
+                                  pitch1: synchronizedMetric,
+                                  pitch2: synchronizedMetric,
+                                  roll1: synchronizedMetric,
+                                  roll2: synchronizedMetric,
+                                });
+                              }}
+                              style={{
+                                flex: "1 1 0",
+                                minWidth: 0,
+                                minHeight: 0,
+                                padding: 0,
+                                border: 0,
+                                background: "transparent",
+                                color: "#78d1d6",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <FitText
+                                text={
+                                  focusedMetric?.mode === "graph"
+                                    ? (graphTitle ?? focusedTitle)
+                                    : focusedTitle
+                                }
+                                accessibleLabel={focusedTitle}
+                                color="#78d1d6"
+                                maxFontSize={Math.round(
+                                  config.fontSize * (focusedMetric?.mode === "graph" ? 0.55 : 0.8),
+                                )}
+                                fontFamily={fontFamily}
+                                noWrap
+                                uppercase={false}
+                              />
+                            </button>
+                            {focusedMetric?.mode === "graph" && renderedMetric?.field && (
+                              <button
+                                type="button"
+                                aria-label={`${pausedGraphTime != undefined ? "Resume" : "Pause"} all graphs`}
+                                title={
+                                  pausedGraphTime != undefined
+                                    ? "Resume recording for all graphs"
+                                    : "Pause recording for all graphs"
+                                }
+                                aria-pressed={pausedGraphTime != undefined}
+                                onClick={() => {
+                                  if (pausedGraphTimeRef.current != undefined) {
+                                    for (const drive of driveKeys) {
+                                      pendingGraphBreaks.current[drive] = true;
+                                    }
+                                    pausedGraphTimeRef.current = undefined;
+                                    setPausedGraphTime(undefined);
+                                  } else {
+                                    pausedGraphTimeRef.current = graphTime;
+                                    setPausedGraphTime(graphTime);
+                                  }
+                                }}
+                                style={{
+                                  flex: "0 1 52px",
+                                  minWidth: 0,
+                                  padding: 0,
+                                  border: 0,
+                                  background: "transparent",
+                                  color: "#ffffff",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <FitText
+                                  text={pausedGraphTime != undefined ? "RESUME" : "PAUSE"}
+                                  accessibleLabel={
+                                    pausedGraphTime != undefined ? "Resume" : "Pause"
+                                  }
+                                  maxFontSize={Math.round(config.fontSize * 0.45)}
+                                  fontFamily={fontFamily}
+                                  align="right"
+                                  color="#ffffff"
+                                  noWrap
+                                />
+                              </button>
+                            )}
                           </div>
-                          <FitText
-                            text={value}
-                            accessibleLabel={accessibleLabel}
-                            maxFontSize={Math.round(config.fontSize * 0.55)}
-                            fontFamily={fontFamily}
-                            noWrap
-                            align="right"
-                            uppercase={false}
-                          />
+                          {focusedMetric?.mode === "graph" && renderedMetric?.field ? (
+                            <button
+                              type="button"
+                              aria-label={`Close ${driveTitles[key]} ${focusedTitle} graph`}
+                              title="Click the graph to return to the normal status readout"
+                              onClick={() => {
+                                setFocusedMetrics((current) => {
+                                  const next = { ...current };
+                                  delete next[key];
+                                  return next;
+                                });
+                              }}
+                              style={{
+                                flex: "1 1 0",
+                                display: "flex",
+                                minWidth: 0,
+                                minHeight: 0,
+                                padding: 0,
+                                border: 0,
+                                background: "transparent",
+                                color: "inherit",
+                                cursor: "zoom-out",
+                              }}
+                            >
+                              <ODriveChart
+                                samples={graphHistory.current[key]}
+                                field={renderedMetric.field}
+                                now={pausedGraphTime ?? graphTime}
+                                unit={focusedUnit}
+                                value={focusedValue}
+                                fontFamily={fontFamily}
+                                fontSize={config.fontSize}
+                                label={`${driveTitles[key]} ${focusedTitle}`}
+                              />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Restore ${driveTitles[key]} status readouts from ${focusedTitle}`}
+                              title="Click to restore the normal status readout"
+                              onClick={() => {
+                                setFocusedMetrics((current) => {
+                                  const next = { ...current };
+                                  delete next[key];
+                                  return next;
+                                });
+                              }}
+                              style={{
+                                flex: "1 1 0",
+                                minWidth: 0,
+                                minHeight: 0,
+                                padding: 0,
+                                border: 0,
+                                borderRadius: "2px",
+                                background: "transparent",
+                                color: "inherit",
+                                cursor: "zoom-out",
+                                display: "flex",
+                                flexDirection: "column",
+                                alignItems: "stretch",
+                                justifyContent: "center",
+                              }}
+                            >
+                              <FitText
+                                text={focusedValue}
+                                accessibleLabel={`${driveTitles[key]}: ${focusedTitle} ${focusedValue}`}
+                                maxFontSize={Math.round(config.fontSize * 2.7)}
+                                minFontSize={8}
+                                fontFamily={fontFamily}
+                                noWrap
+                                uppercase={false}
+                              />
+                              {focusedUnit && (
+                                <div style={{ flex: "0 0 20%", minWidth: 0, minHeight: 0 }}>
+                                  <FitText
+                                    text={focusedUnit}
+                                    accessibleLabel={`${focusedUnit} units`}
+                                    color="#a8c3c6"
+                                    maxFontSize={Math.round(config.fontSize * 0.8)}
+                                    fontFamily={fontFamily}
+                                    noWrap
+                                    uppercase={false}
+                                  />
+                                </div>
+                              )}
+                            </button>
+                          )}
                         </div>
-                      );
-                    })}
-                  </div>
-                ))}
+                      ) : (
+                        <>
+                          {group.title && (
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "6px",
+                                minHeight: 0,
+                              }}
+                            >
+                              <div
+                                style={{ width: "fit-content", maxWidth: "50%", height: "100%" }}
+                              >
+                                <FitText
+                                  text={group.title}
+                                  accessibleLabel={group.title}
+                                  color="#78d1d6"
+                                  maxFontSize={Math.round(config.fontSize * 0.42)}
+                                  fontFamily={fontFamily}
+                                  noWrap
+                                  align="left"
+                                />
+                              </div>
+                              <span style={{ flex: 1, height: "1px", background: "#52777c" }} />
+                            </div>
+                          )}
+                          {group.rows.map((row, rowIndex) => {
+                            const value = `${row.value}${row.unit ? ` ${row.unit}` : ""}`;
+                            const text = row.label ? `${row.label}: ${value}` : value;
+                            const description =
+                              row.description != undefined
+                                ? row.label
+                                  ? `${row.label}: ${row.description}`
+                                  : row.description
+                                : text;
+                            const accessibleLabel = `${driveTitles[key]}: ${
+                              group.title ? `${group.title} ` : ""
+                            }${description}`;
+                            return row.fullWidth === true ? (
+                              <div
+                                key={rowIndex}
+                                style={{ minWidth: 0, minHeight: 0 }}
+                                title={
+                                  row.suberror === true &&
+                                  !row.value.startsWith("LAST DISARM DETAIL")
+                                    ? config.manualMode
+                                      ? `${description}. Simulated last disarm detail.`
+                                      : `${description}. Historical last disarm detail; it may not explain the current error.`
+                                    : row.description
+                                }
+                              >
+                                <FitText
+                                  text={text}
+                                  accessibleLabel={accessibleLabel}
+                                  color={
+                                    row.caution === true || row.suberror === true
+                                      ? ODRIVE_CAUTION_AMBER
+                                      : row.alert === true
+                                        ? ODRIVE_WARNING_RED
+                                        : undefined
+                                  }
+                                  maxFontSize={Math.round(config.fontSize * 0.55)}
+                                  minFontSize={row.suberror === true ? 5 : undefined}
+                                  fontFamily={fontFamily}
+                                  noWrap
+                                  align={group.key === "errors" || row.label ? "left" : "center"}
+                                  uppercase={false}
+                                />
+                              </div>
+                            ) : (
+                              <div
+                                key={rowIndex}
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+                                  gap: "4px",
+                                  minHeight: 0,
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  aria-label={`Graph ${driveTitles[key]} ${group.title ?? ""} ${row.label}`}
+                                  title="Show the last ten seconds for this measurement"
+                                  onClick={() => {
+                                    setFocusedMetrics((current) => ({
+                                      ...current,
+                                      [key]: {
+                                        page,
+                                        group: group.key,
+                                        label: row.label,
+                                        mode: "graph",
+                                      },
+                                    }));
+                                  }}
+                                  style={{
+                                    minWidth: 0,
+                                    minHeight: 0,
+                                    padding: 0,
+                                    border: 0,
+                                    background: "transparent",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <FitText
+                                    text={`${row.label}:`}
+                                    accessibleLabel={row.label}
+                                    color="#a8c3c6"
+                                    maxFontSize={Math.round(config.fontSize * 0.55)}
+                                    fontFamily={fontFamily}
+                                    noWrap
+                                    align="left"
+                                    uppercase={false}
+                                  />
+                                </button>
+                                {row.value !== "--" && row.value !== "INVALID" ? (
+                                  <button
+                                    type="button"
+                                    aria-label={`Expand ${accessibleLabel}`}
+                                    title="Click to enlarge this value within its drive quadrant"
+                                    onClick={() => {
+                                      setFocusedMetrics((current) => ({
+                                        ...current,
+                                        [key]: {
+                                          page,
+                                          group: group.key,
+                                          label: row.label,
+                                          mode: "value",
+                                        },
+                                      }));
+                                    }}
+                                    style={{
+                                      minWidth: 0,
+                                      minHeight: 0,
+                                      padding: 0,
+                                      border: 0,
+                                      background: "transparent",
+                                      color: "inherit",
+                                      cursor: "zoom-in",
+                                      textAlign: "right",
+                                    }}
+                                  >
+                                    <FitText
+                                      text={value}
+                                      accessibleLabel={accessibleLabel}
+                                      maxFontSize={Math.round(config.fontSize * 0.55)}
+                                      fontFamily={fontFamily}
+                                      noWrap
+                                      align="right"
+                                      uppercase={false}
+                                    />
+                                  </button>
+                                ) : (
+                                  <FitText
+                                    text={value}
+                                    accessibleLabel={accessibleLabel}
+                                    maxFontSize={Math.round(config.fontSize * 0.55)}
+                                    fontFamily={fontFamily}
+                                    noWrap
+                                    align="right"
+                                    uppercase={false}
+                                  />
+                                )}
+                              </div>
+                            );
+                          })}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
             </article>
           );
         })}
