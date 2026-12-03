@@ -27,7 +27,6 @@ import {
   describeODriveErrors,
   detailedDisarmOptions,
   hasMissingEstimate,
-  latchableFaultRows,
   mergeLatchedFaultRows,
   newFaultHistory,
   observeFaultStatus,
@@ -38,8 +37,20 @@ import {
 } from "./odriveErrors";
 import { firmwareEndpoint, proHardware } from "./odriveFirmware";
 import { GraphSample, appendGraphSample } from "./odriveGraph";
-import { startIndexPolling } from "./odriveIndex";
-import { formatStatusNumber } from "./odriveNumber";
+import { readConfiguredIndexCounters, startIndexPolling } from "./odriveIndex";
+import {
+  MeasurementHistory,
+  newMeasurementHistory,
+  smoothMeasurements,
+} from "./odriveMeasurements";
+import {
+  ODRIVE_NUMBER_FONT_FAMILY,
+  PositionUnit,
+  TemperatureUnit,
+  VelocityUnit,
+  formatMeasurementNumber,
+  measurementUnitConversion,
+} from "./odriveNumber";
 import {
   SimulatedConfiguration,
   TargetScope,
@@ -69,6 +80,9 @@ type PanelConfig = {
   manualIndexFound: Record<DriveKey, boolean>;
   useNasalization: boolean;
   fontSize: number;
+  velocityUnit: VelocityUnit;
+  positionUnit: PositionUnit;
+  temperatureUnit: TemperatureUnit;
   manualMode: boolean;
   simulate: boolean;
   simulateConnectionLost: Record<DriveKey, boolean>;
@@ -76,6 +90,7 @@ type PanelConfig = {
   hardware: Record<DriveKey, string>;
 };
 type TopicConfig = Pick<PanelConfig, "prefixes">;
+type UnitSetting = "velocityUnit" | "positionUnit" | "temperatureUnit";
 type FocusedMetric = { page: StatusPage; group: string; label: string; mode: "value" | "graph" };
 
 const driveLabels: Record<DriveKey, string> = {
@@ -122,10 +137,97 @@ type ReadoutRow = {
   alert?: boolean;
   caution?: boolean;
   suberror?: boolean;
-  latchable?: boolean;
   description?: string;
 };
 type ReadoutGroup = { key: string; title?: string; rows: ReadoutRow[] };
+type MeasurementUnit = PositionUnit | VelocityUnit | TemperatureUnit | "Nm" | "A" | "V" | "W";
+type MeasurementDefinition = {
+  label: string;
+  field: string;
+  unit: MeasurementUnit;
+  decimalPlaces?: 1 | 2;
+};
+const measurementGroups: Record<
+  StatusPage,
+  { key: string; title: string; rows: MeasurementDefinition[] }[]
+> = {
+  controller: [
+    {
+      key: "motion",
+      title: "MOTION",
+      rows: [
+        { label: "POSITION", field: "pos_estimate", unit: "rev" },
+        { label: "VELOCITY", field: "vel_estimate", unit: "rps" },
+      ],
+    },
+    {
+      key: "torque",
+      title: "TORQUE",
+      rows: [
+        { label: "TARGET", field: "torque_target", unit: "Nm" },
+        { label: "ESTIMATE", field: "torque_estimate", unit: "Nm" },
+      ],
+    },
+    {
+      key: "current",
+      title: "CURRENT",
+      rows: [
+        { label: "IQ SET", field: "iq_setpoint", unit: "A" },
+        { label: "IQ MEASURED", field: "iq_measured", unit: "A" },
+      ],
+    },
+  ],
+  odrive: [
+    {
+      key: "bus",
+      title: "DC BUS",
+      rows: [
+        { label: "VOLTAGE", field: "bus_voltage", unit: "V" },
+        { label: "CURRENT", field: "bus_current", unit: "A" },
+      ],
+    },
+    {
+      key: "temperature",
+      title: "TEMPERATURE",
+      rows: [
+        { label: "FET", field: "fet_temperature", unit: "\u00b0C", decimalPlaces: 1 },
+        { label: "MOTOR", field: "motor_temperature", unit: "\u00b0C", decimalPlaces: 1 },
+      ],
+    },
+    {
+      key: "power",
+      title: "POWER",
+      rows: [
+        { label: "ELECTRICAL", field: "electrical_power", unit: "W", decimalPlaces: 1 },
+        { label: "MECHANICAL", field: "mechanical_power", unit: "W", decimalPlaces: 1 },
+      ],
+    },
+  ],
+};
+const measurementDefinitions = Object.values(measurementGroups).flatMap((groups) =>
+  groups.flatMap((group) => group.rows),
+);
+// Reserve numeric width for signs and exponents independently of live values.
+const measurementSizingText = [
+  measurementDefinitions.map((row) => `${row.label}:`),
+  ["-8.88e+8", "INVALID"],
+  [...new Set([...measurementDefinitions.map((row) => row.unit), "rpm", "rad", "deg", "\u00b0F"])],
+];
+
+function measurementUnitSetting(field: string | undefined): UnitSetting | undefined {
+  switch (field) {
+    case "pos_estimate":
+      return "positionUnit";
+    case "vel_estimate":
+      return "velocityUnit";
+    case "fet_temperature":
+    case "motor_temperature":
+      return "temperatureUnit";
+    case undefined:
+    default:
+      return undefined;
+  }
+}
 type DisarmDetail = {
   prefix: string;
   firmware: string;
@@ -224,10 +326,10 @@ function initialConfig(initialState: unknown): PanelConfig {
       ...saved.manualDetails,
     },
     indexCheckEnabled: {
-      pitch1: saved.indexCheckEnabled?.pitch1 ?? true,
-      pitch2: saved.indexCheckEnabled?.pitch2 ?? true,
-      roll1: saved.indexCheckEnabled?.roll1 ?? true,
-      roll2: saved.indexCheckEnabled?.roll2 ?? true,
+      pitch1: saved.indexCheckEnabled?.pitch1 ?? false,
+      pitch2: saved.indexCheckEnabled?.pitch2 ?? false,
+      roll1: saved.indexCheckEnabled?.roll1 ?? false,
+      roll2: saved.indexCheckEnabled?.roll2 ?? false,
     },
     manualIndexFound: {
       pitch1: saved.manualIndexFound?.pitch1 ?? false,
@@ -237,6 +339,10 @@ function initialConfig(initialState: unknown): PanelConfig {
     },
     useNasalization: saved.useNasalization ?? true,
     fontSize: saved.fontSize ?? 26,
+    velocityUnit: saved.velocityUnit === "rpm" ? "rpm" : "rps",
+    positionUnit:
+      saved.positionUnit === "rad" || saved.positionUnit === "deg" ? saved.positionUnit : "rev",
+    temperatureUnit: saved.temperatureUnit === "\u00b0F" ? "\u00b0F" : "\u00b0C",
     manualMode: saved.manualMode ?? false,
     simulate: false,
     simulateConnectionLost: {
@@ -354,7 +460,6 @@ function driveFaultInfo(
               description: indexDetail,
               fullWidth: true,
               caution: true,
-              latchable: false,
             },
           ]
         : indexState === "error"
@@ -366,7 +471,6 @@ function driveFaultInfo(
                 description: indexDetail,
                 fullWidth: true,
                 alert: true,
-                latchable: false,
               },
             ]
           : [];
@@ -390,7 +494,6 @@ function driveFaultInfo(
                         ? "INVALID PREFIX"
                         : "NOT CONFIGURED",
                 fullWidth: true,
-                latchable: odrive !== "waiting",
               },
             ]
         : describeODriveErrors(activeErrors).flatMap((error) => [
@@ -410,7 +513,6 @@ function driveFaultInfo(
                     description: detail?.description,
                     fullWidth: true,
                     suberror: true,
-                    latchable: detail?.complete === true,
                   },
                 ]
               : []),
@@ -440,10 +542,6 @@ function emptyStatuses(config: TopicConfig): StatusMap {
       ),
     ]),
   ) as StatusMap;
-}
-
-function numberValue(value: unknown): string {
-  return formatStatusNumber(value);
 }
 
 function DisarmDetailProbe({
@@ -646,7 +744,6 @@ function IndexStatusProbe({
     }
 
     const service = statusTopic(prefix, "access_value");
-    const endpoint = firmwareEndpoint(firmware, hardware, "axis0.pos_vel_mapper.n_index_events");
     if (service === "unconfigured" || service === "invalidPrefix") {
       report("error", "Configure a valid drive prefix to check the encoder index.");
       return () => {
@@ -665,25 +762,26 @@ function IndexStatusProbe({
         cancelled = true;
       };
     }
-    if (endpoint?.type !== "uint32" || endpoint.access?.includes("r") !== true) {
-      report(
-        "error",
-        `Index event counter is unavailable for firmware ${firmware} and hardware ${hardware}.`,
-      );
-      return () => {
-        cancelled = true;
-      };
-    }
-
     const stop = startIndexPolling({
       service,
-      readCount: async () => {
-        const response = await context.callService!(
-          service,
-          valueRequest(endpoint.id, "uint32", "read", ""),
-        );
-        return BigInt(valueResponse(response, endpoint.id, "uint32", "read"));
-      },
+      readCount: async () =>
+        await readConfiguredIndexCounters(async (name, type) => {
+          if (cancelled) {
+            throw new Error("Index status query cancelled.");
+          }
+          const endpoint = firmwareEndpoint(firmware, hardware, name);
+          if (endpoint?.type !== type || endpoint.access?.includes("r") !== true) {
+            throw new Error(
+              `${name} is unavailable for firmware ${firmware} and hardware ${hardware}.`,
+            );
+          }
+          const response = await context.callService!(
+            service,
+            valueRequest(endpoint.id, type, "read", ""),
+          );
+          const value = valueResponse(response, endpoint.id, type, "read");
+          return type === "bool" ? value === "true" : BigInt(value);
+        }),
       controlLocks,
       onStatus: report,
     });
@@ -709,9 +807,41 @@ function IndexStatusProbe({
 
 function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElement {
   const [config, setConfig] = useState<PanelConfig>(() => initialConfig(context.initialState));
+  const panelRef = useRef<HTMLElement>(null);
+  const measurementSizingRef = useRef<HTMLDivElement>(null);
+  const measurementRowsRef = useRef(new Set<Element>());
+  const measurementObserverRef = useRef<ResizeObserver>();
+  const [measurementFontSize, setMeasurementFontSize] = useState(() =>
+    Math.round(config.fontSize * 0.75),
+  );
+  const cycleMeasurementUnit = useCallback((setting: UnitSetting) => {
+    setConfig((current) => {
+      switch (setting) {
+        case "positionUnit":
+          return {
+            ...current,
+            positionUnit:
+              current.positionUnit === "rev"
+                ? "rad"
+                : current.positionUnit === "rad"
+                  ? "deg"
+                  : "rev",
+          };
+        case "temperatureUnit":
+          return {
+            ...current,
+            temperatureUnit: current.temperatureUnit === "\u00b0C" ? "\u00b0F" : "\u00b0C",
+          };
+        case "velocityUnit":
+          return { ...current, velocityUnit: current.velocityUnit === "rps" ? "rpm" : "rps" };
+      }
+    });
+  }, []);
   const simulateConnectionLostRef = useRef(config.simulateConnectionLost);
   simulateConnectionLostRef.current = config.simulateConnectionLost;
   const [statuses, setStatuses] = useState<StatusMap>(() => emptyStatuses(config));
+  const [smoothedManualStatuses, setSmoothedManualStatuses] =
+    useState<Record<StatusPage, Status>[]>();
   const [elapsed, setElapsed] = useState(0);
   const [accessTarget, setAccessTarget] = useState<{
     owner: DriveKey;
@@ -734,8 +864,17 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
     roll1: [],
     roll2: [],
   });
+  const measurementHistory = useRef<Record<DriveKey, MeasurementHistory>>({
+    pitch1: newMeasurementHistory(),
+    pitch2: newMeasurementHistory(),
+    roll1: newMeasurementHistory(),
+    roll2: newMeasurementHistory(),
+  });
   const [graphTime, setGraphTime] = useState(0);
   const [pausedGraphTime, setPausedGraphTime] = useState<number>();
+  const [renderVersion, setRenderVersion] = useState(0);
+  const nextRenderVersion = useRef(0);
+  const pendingRenderDone = useRef<{ version: number; done: () => void }[]>([]);
   const pausedGraphTimeRef = useRef<number>();
   const pendingGraphBreaks = useRef<Partial<Record<DriveKey, boolean>>>({});
   const recordGraphSample = useCallback((key: DriveKey, sample: GraphSample) => {
@@ -951,6 +1090,12 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
           [key]: value === "noData" ? current.manualErrors[key] : value === "error" ? 1 : 0,
         },
       }));
+    } else if (key === "velocityUnit" && (value === "rps" || value === "rpm")) {
+      setConfig((current) => ({ ...current, velocityUnit: value }));
+    } else if (key === "positionUnit" && (value === "rev" || value === "rad" || value === "deg")) {
+      setConfig((current) => ({ ...current, positionUnit: value }));
+    } else if (key === "temperatureUnit" && (value === "\u00b0C" || value === "\u00b0F")) {
+      setConfig((current) => ({ ...current, temperatureUnit: value }));
     } else if (
       (key === "manualMode" || key === "simulate" || key === "useNasalization") &&
       typeof value === "boolean"
@@ -986,7 +1131,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
           label: driveLabels[key],
           input: "boolean",
           value: config.indexCheckEnabled[key],
-          help: "Polls the ODrive index event counter once per second. Disable when this drive does not use an index.",
+          help: "Polls configured mapper index event counters at least one second apart. Disable when this drive does not use an index.",
         },
       ]),
     );
@@ -1011,6 +1156,42 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
         indexMonitoring: {
           label: "Index Monitoring",
           fields: indexFields,
+        },
+        measurements: {
+          label: "Measurements",
+          fields: {
+            velocityUnit: {
+              label: "Velocity Units",
+              input: "select",
+              value: config.velocityUnit,
+              options: [
+                { label: "Revolutions per second (rps)", value: "rps" },
+                { label: "Revolutions per minute (rpm)", value: "rpm" },
+              ],
+              help: "Applies to all four drives. Click a velocity unit in the panel to switch.",
+            },
+            positionUnit: {
+              label: "Position Units",
+              input: "select",
+              value: config.positionUnit,
+              options: [
+                { label: "Revolutions (rev)", value: "rev" },
+                { label: "Radians (rad)", value: "rad" },
+                { label: "Degrees (deg)", value: "deg" },
+              ],
+              help: "Applies to all four drives. Click a position unit to cycle rev, rad, and deg.",
+            },
+            temperatureUnit: {
+              label: "Temperature Units",
+              input: "select",
+              value: config.temperatureUnit,
+              options: [
+                { label: "Celsius (\u00b0C)", value: "\u00b0C" },
+                { label: "Fahrenheit (\u00b0F)", value: "\u00b0F" },
+              ],
+              help: "Applies to FET and motor temperatures on all four drives. Click a temperature unit to switch.",
+            },
+          },
         },
         appearance: {
           label: "Appearance",
@@ -1164,11 +1345,36 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
     };
   }, [topicConfig, config.manualMode, context, clearStaleStatusTimers]);
 
+  useEffect(() => {
+    measurementHistory.current = {
+      pitch1: newMeasurementHistory(),
+      pitch2: newMeasurementHistory(),
+      roll1: newMeasurementHistory(),
+      roll2: newMeasurementHistory(),
+    };
+  }, [topicConfig, config.manualMode, config.scenarios, config.manualErrors, config.simulate]);
+
   useLayoutEffect(() => {
-    context.onRender = (renderState, done) => {
+    const completed = pendingRenderDone.current.filter(({ version }) => version <= renderVersion);
+    pendingRenderDone.current = pendingRenderDone.current.filter(
+      ({ version }) => version > renderVersion,
+    );
+    completed.forEach(({ done }) => {
+      done();
+    });
+  }, [renderVersion]);
+
+  useLayoutEffect(() => {
+    const onRender: NonNullable<PanelExtensionContext["onRender"]> = (renderState, done) => {
       if (!config.manualMode) {
         if (renderState.didSeek === true) {
           graphHistory.current = { pitch1: [], pitch2: [], roll1: [], roll2: [] };
+          measurementHistory.current = {
+            pitch1: newMeasurementHistory(),
+            pitch2: newMeasurementHistory(),
+            roll1: newMeasurementHistory(),
+            roll2: newMeasurementHistory(),
+          };
           pendingGraphBreaks.current = {};
           pausedGraphTimeRef.current = undefined;
           setPausedGraphTime(undefined);
@@ -1189,9 +1395,14 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                 ...controllerFields,
                 ...odriveFields,
               ]);
+              const measurements = smoothMeasurements(
+                measurementHistory.current[key],
+                time,
+                typeof graphStatus === "string" ? {} : graphStatus,
+              );
               recordGraphSample(key, {
                 time,
-                values: typeof graphStatus === "string" ? {} : graphStatus,
+                values: typeof graphStatus === "string" ? {} : { ...graphStatus, ...measurements },
               });
               for (const page of ["controller", "odrive"] as const) {
                 const status = readStatus(
@@ -1202,10 +1413,13 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                 updates.push({
                   key,
                   page,
-                  status,
+                  status: typeof status === "string" ? status : { ...status, ...measurements },
                 });
                 if (page === "odrive") {
-                  observations.push({ key, status });
+                  observations.push({
+                    key,
+                    status: typeof status === "string" ? status : { ...status, ...measurements },
+                  });
                 }
               }
             }
@@ -1260,12 +1474,18 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
           });
         }
       }
-      done();
+      const version = ++nextRenderVersion.current;
+      pendingRenderDone.current.push({ version, done });
+      setRenderVersion(version);
     };
+    context.onRender = onRender;
     context.watch("currentFrame");
     context.watch("didSeek");
     context.watch("currentTime");
     return () => {
+      if (context.onRender === onRender) {
+        context.onRender = undefined;
+      }
       clearStaleStatusTimers();
     };
   }, [
@@ -1276,6 +1496,16 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
     resetStatusStaleTimer,
     recordGraphSample,
   ]);
+
+  useLayoutEffect(
+    () => () => {
+      const pending = pendingRenderDone.current.splice(0);
+      pending.forEach(({ done }) => {
+        done();
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (config.manualMode) {
@@ -1326,7 +1556,108 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
   const fontFamily = config.useNasalization
     ? '"Nasalization", "Cascadia Code", "IBM Plex Mono", monospace'
     : '"Cascadia Code", "IBM Plex Mono", monospace';
-  const displayedStatuses = useMemo<Record<StatusPage, Status>[]>(
+  const maxMeasurementFontSize = Math.round(config.fontSize * 0.75);
+  const unitActions: Record<UnitSetting, { label: string; onClick: () => void }> = {
+    velocityUnit: {
+      label: `Velocity units: ${config.velocityUnit}. Switch all drives to ${config.velocityUnit === "rps" ? "rpm" : "rps"}`,
+      onClick: () => {
+        cycleMeasurementUnit("velocityUnit");
+      },
+    },
+    positionUnit: {
+      label: `Position units: ${config.positionUnit}. Cycle all drives through rev, rad, deg`,
+      onClick: () => {
+        cycleMeasurementUnit("positionUnit");
+      },
+    },
+    temperatureUnit: {
+      label: `Temperature units: ${config.temperatureUnit}. Switch all drives to ${config.temperatureUnit === "\u00b0C" ? "\u00b0F" : "\u00b0C"}`,
+      onClick: () => {
+        cycleMeasurementUnit("temperatureUnit");
+      },
+    },
+  };
+  const fitMeasurements = useCallback(() => {
+    const sizing = measurementSizingRef.current;
+    if (!sizing) {
+      return;
+    }
+    const dimensions = Array.from(sizing.children, (column) =>
+      Array.from(column.children, (text) => text.getBoundingClientRect()),
+    );
+    let size = maxMeasurementFontSize;
+    for (const row of measurementRowsRef.current) {
+      const bounds = row.getBoundingClientRect();
+      if (bounds.width === 0 || bounds.height === 0) {
+        continue;
+      }
+      const widths = getComputedStyle(row).gridTemplateColumns.split(" ").map(Number.parseFloat);
+      dimensions.forEach((column, index) => {
+        for (const text of column) {
+          if (text.width > 0) {
+            size = Math.min(
+              size,
+              Math.floor((maxMeasurementFontSize * widths[index]!) / text.width),
+            );
+          }
+          if (text.height > 0) {
+            size = Math.min(
+              size,
+              Math.floor((maxMeasurementFontSize * bounds.height) / text.height),
+            );
+          }
+        }
+      });
+    }
+    setMeasurementFontSize(Math.max(Math.min(10, maxMeasurementFontSize), size));
+  }, [maxMeasurementFontSize]);
+  useLayoutEffect(() => {
+    const sizing = measurementSizingRef.current;
+    if (!sizing) {
+      return;
+    }
+    const observer = new ResizeObserver(fitMeasurements);
+    measurementObserverRef.current = observer;
+    for (const row of measurementRowsRef.current) {
+      observer.observe(row);
+    }
+    for (const column of Array.from(sizing.children)) {
+      for (const text of Array.from(column.children)) {
+        observer.observe(text);
+      }
+    }
+    fitMeasurements();
+    return () => {
+      observer.disconnect();
+      measurementObserverRef.current = undefined;
+    };
+  }, [fitMeasurements, fontFamily]);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const observer = measurementObserverRef.current;
+    if (!panel || !observer) {
+      return;
+    }
+    const rows = new Set(Array.from(panel.querySelectorAll("[data-odrive-measurement-row]")));
+    let changed = false;
+    for (const row of measurementRowsRef.current) {
+      if (!rows.has(row)) {
+        observer.unobserve(row);
+        changed = true;
+      }
+    }
+    for (const row of rows) {
+      if (!measurementRowsRef.current.has(row)) {
+        observer.observe(row);
+        changed = true;
+      }
+    }
+    measurementRowsRef.current = rows;
+    if (changed) {
+      fitMeasurements();
+    }
+  });
+  const rawDisplayedStatuses = useMemo<Record<StatusPage, Status>[]>(
     () =>
       driveKeys.map((key, index) => {
         if (config.manualMode) {
@@ -1340,15 +1671,13 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
             index,
             config.simulate ? "animated" : "static",
           );
-          return {
+          const odrive = sampleODriveStatus(
             controller,
-            odrive: sampleODriveStatus(
-              controller,
-              elapsed,
-              index,
-              config.simulate ? "animated" : "static",
-            ),
-          };
+            elapsed,
+            index,
+            config.simulate ? "animated" : "static",
+          );
+          return { controller, odrive };
         }
         return statuses[key];
       }),
@@ -1362,6 +1691,30 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       statuses,
     ],
   );
+  useEffect(() => {
+    if (!config.manualMode) {
+      setSmoothedManualStatuses(undefined);
+      return;
+    }
+    setSmoothedManualStatuses(
+      driveKeys.map((key, index) => {
+        const { controller, odrive } = rawDisplayedStatuses[index]!;
+        const measurements = smoothMeasurements(measurementHistory.current[key], elapsed, {
+          ...(typeof controller === "string" ? {} : controller),
+          ...(typeof odrive === "string" ? {} : odrive),
+        });
+        return {
+          controller:
+            typeof controller === "string" ? controller : { ...controller, ...measurements },
+          odrive: typeof odrive === "string" ? odrive : { ...odrive, ...measurements },
+        };
+      }),
+    );
+  }, [config.manualMode, rawDisplayedStatuses, elapsed]);
+  const displayedStatuses =
+    config.manualMode && smoothedManualStatuses != undefined
+      ? smoothedManualStatuses
+      : rawDisplayedStatuses;
   const manualStatusesRef = useRef(displayedStatuses);
   manualStatusesRef.current = displayedStatuses;
   useEffect(() => {
@@ -1425,20 +1778,11 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
           config.manualMode && typeof odrive !== "string"
             ? observeFaultStatus(previous, odrive.active_errors, odrive.disarm_reason)
             : previous;
-        const rows = mergeLatchedFaultRows(
-          observed.rows,
-          latchableFaultRows(driveFaultInfos[index]!.rows),
-        );
-        if (
-          current[key] !== previous ||
-          observed !== previous ||
-          rows.length !== previous.rows.length ||
-          rows.some((row, rowIndex) => row !== previous.rows[rowIndex])
-        ) {
+        if (current[key] !== previous || observed !== previous) {
           if (next === current) {
             next = { ...current };
           }
-          next[key] = { ...observed, rows };
+          next[key] = observed;
         }
       });
       return next;
@@ -1468,6 +1812,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
 
   return (
     <main
+      ref={panelRef}
       style={{
         boxSizing: "border-box",
         width: "100%",
@@ -1481,6 +1826,34 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       }}
     >
       {config.manualMode ? <DevModeRibbon /> : undefined}
+      <div
+        ref={measurementSizingRef}
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          overflow: "hidden",
+          visibility: "hidden",
+          pointerEvents: "none",
+          whiteSpace: "nowrap",
+          fontSize: maxMeasurementFontSize,
+          fontWeight: 700,
+          lineHeight: 1.2,
+        }}
+      >
+        {measurementSizingText.map((column, index) => (
+          <div
+            key={index}
+            style={{ fontFamily: index === 1 ? ODRIVE_NUMBER_FONT_FAMILY : fontFamily }}
+          >
+            {column.map((text) => (
+              <span key={text} style={{ display: "inline-block" }}>
+                {text}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
       <div
         style={{
           display: "grid",
@@ -1526,7 +1899,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
               ...current,
               [key]: clearFaultHistoryState(
                 current[key]?.source === faultSource ? current[key] : newFaultHistory(faultSource),
-                latchableFaultRows(faultInfo.rows),
+                [],
               ),
             }));
           };
@@ -1571,119 +1944,24 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                     ],
                   },
                 ]
-              : page === "controller"
-                ? [
-                    {
-                      key: "motion",
-                      title: "MOTION",
-                      rows: [
-                        {
-                          label: "POSITION",
-                          field: "pos_estimate",
-                          value: numberValue(status.pos_estimate),
-                          unit: "rev",
-                        },
-                        {
-                          label: "VELOCITY",
-                          field: "vel_estimate",
-                          value: numberValue(status.vel_estimate),
-                          unit: "rev/s",
-                        },
-                      ],
-                    },
-                    {
-                      key: "torque",
-                      title: "TORQUE",
-                      rows: [
-                        {
-                          label: "TARGET",
-                          field: "torque_target",
-                          value: numberValue(status.torque_target),
-                          unit: "Nm",
-                        },
-                        {
-                          label: "ESTIMATE",
-                          field: "torque_estimate",
-                          value: numberValue(status.torque_estimate),
-                          unit: "Nm",
-                        },
-                      ],
-                    },
-                    {
-                      key: "current",
-                      title: "CURRENT",
-                      rows: [
-                        {
-                          label: "IQ SET",
-                          field: "iq_setpoint",
-                          value: numberValue(status.iq_setpoint),
-                          unit: "A",
-                        },
-                        {
-                          label: "IQ MEASURED",
-                          field: "iq_measured",
-                          value: numberValue(status.iq_measured),
-                          unit: "A",
-                        },
-                      ],
-                    },
-                  ]
-                : [
-                    {
-                      key: "bus",
-                      title: "DC BUS",
-                      rows: [
-                        {
-                          label: "VOLTAGE",
-                          field: "bus_voltage",
-                          value: numberValue(status.bus_voltage),
-                          unit: "V",
-                        },
-                        {
-                          label: "CURRENT",
-                          field: "bus_current",
-                          value: numberValue(status.bus_current),
-                          unit: "A",
-                        },
-                      ],
-                    },
-                    {
-                      key: "temperature",
-                      title: "TEMPERATURE",
-                      rows: [
-                        {
-                          label: "FET",
-                          field: "fet_temperature",
-                          value: numberValue(status.fet_temperature),
-                          unit: "\u00b0C",
-                        },
-                        {
-                          label: "MOTOR",
-                          field: "motor_temperature",
-                          value: numberValue(status.motor_temperature),
-                          unit: "\u00b0C",
-                        },
-                      ],
-                    },
-                    {
-                      key: "power",
-                      title: "POWER",
-                      rows: [
-                        {
-                          label: "ELECTRICAL",
-                          field: "electrical_power",
-                          value: numberValue(status.electrical_power),
-                          unit: "W",
-                        },
-                        {
-                          label: "MECHANICAL",
-                          field: "mechanical_power",
-                          value: numberValue(status.mechanical_power),
-                          unit: "W",
-                        },
-                      ],
-                    },
-                  ];
+              : measurementGroups[page === "controller" ? "controller" : "odrive"].map((group) => ({
+                  ...group,
+                  rows: group.rows.map((row) => {
+                    const raw = status[row.field];
+                    const setting = measurementUnitSetting(row.field);
+                    const unit = setting ? config[setting] : row.unit;
+                    const { scale, offset } = measurementUnitConversion(unit);
+                    return {
+                      ...row,
+                      value: formatMeasurementNumber(
+                        typeof raw === "number" ? raw * scale + offset : raw,
+                        unit,
+                        row.decimalPlaces ?? 2,
+                      ),
+                      unit,
+                    };
+                  }),
+                }));
           const focusedMetric = focusedMetrics[key];
           const focusedGroup =
             focusedMetric?.page === page
@@ -1759,7 +2037,15 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
               >
                 {(["previous", "title", "next"] as const).map((part) =>
                   part === "title" ? (
-                    <div key={part} style={{ flex: "1 1 0", minWidth: 0, minHeight: 0 }}>
+                    <div
+                      key={part}
+                      title={
+                        config.indexCheckEnabled[key]
+                          ? faultInfo.indexDetail
+                          : "Index monitoring disabled."
+                      }
+                      style={{ flex: "1 1 0", minWidth: 0, minHeight: 0 }}
+                    >
                       <FitText
                         text={driveTitles[key]}
                         accessibleLabel={`${driveTitles[key]}: ${
@@ -1979,6 +2265,17 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                   const focusedTitle = group.title ?? "focused metric";
                   const focusedValue = renderedMetric?.value ?? "--";
                   const focusedUnit = renderedMetric?.unit;
+                  const focusedUnitSetting = measurementUnitSetting(renderedMetric?.field);
+                  const focusedUnitAction = focusedUnitSetting
+                    ? unitActions[focusedUnitSetting]
+                    : undefined;
+                  const restoreReadouts = (): void => {
+                    setFocusedMetrics((current) => {
+                      const next = { ...current };
+                      delete next[key];
+                      return next;
+                    });
+                  };
                   const graphTitle =
                     focusedMetric?.group === "motion" || focusedMetric?.group === "current"
                       ? renderedMetric?.label
@@ -1990,12 +2287,12 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                       tabIndex={group.key === "errors" ? 0 : undefined}
                       aria-label={
                         group.key === "errors"
-                          ? `Clear latched errors for ${driveTitles[key]}. Active errors will remain.`
+                          ? `Clear historical disarm reasons for ${driveTitles[key]}. Active errors remain visible while present.`
                           : undefined
                       }
                       title={
                         group.key === "errors"
-                          ? "Click to clear latched errors. Active errors will remain."
+                          ? "Click to clear historical disarm reasons. Active errors clear automatically when no longer present."
                           : undefined
                       }
                       onClick={group.key === "errors" ? clearFaultHistory : undefined}
@@ -2166,52 +2463,21 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                             )}
                           </div>
                           {focusedMetric?.mode === "graph" && renderedMetric?.field ? (
-                            <button
-                              type="button"
-                              aria-label={`Close ${driveTitles[key]} ${focusedTitle} graph`}
-                              title="Click the graph to return to the normal status readout"
-                              onClick={() => {
-                                setFocusedMetrics((current) => {
-                                  const next = { ...current };
-                                  delete next[key];
-                                  return next;
-                                });
-                              }}
-                              style={{
-                                flex: "1 1 0",
-                                display: "flex",
-                                minWidth: 0,
-                                minHeight: 0,
-                                padding: 0,
-                                border: 0,
-                                background: "transparent",
-                                color: "inherit",
-                                cursor: "zoom-out",
-                              }}
-                            >
-                              <ODriveChart
-                                samples={graphHistory.current[key]}
-                                field={renderedMetric.field}
-                                now={pausedGraphTime ?? graphTime}
-                                unit={focusedUnit}
-                                value={focusedValue}
-                                fontFamily={fontFamily}
-                                fontSize={config.fontSize}
-                                label={`${driveTitles[key]} ${focusedTitle}`}
-                              />
-                            </button>
+                            <ODriveChart
+                              samples={graphHistory.current[key]}
+                              field={renderedMetric.field}
+                              now={pausedGraphTime ?? graphTime}
+                              unit={focusedUnit}
+                              value={focusedValue}
+                              fontFamily={fontFamily}
+                              fontSize={config.fontSize}
+                              label={`${driveTitles[key]} ${focusedTitle}`}
+                              onClose={restoreReadouts}
+                              onUnitClick={focusedUnitAction?.onClick}
+                              unitActionLabel={focusedUnitAction?.label}
+                            />
                           ) : (
-                            <button
-                              type="button"
-                              aria-label={`Restore ${driveTitles[key]} status readouts from ${focusedTitle}`}
-                              title="Click to restore the normal status readout"
-                              onClick={() => {
-                                setFocusedMetrics((current) => {
-                                  const next = { ...current };
-                                  delete next[key];
-                                  return next;
-                                });
-                              }}
+                            <div
                               style={{
                                 flex: "1 1 0",
                                 minWidth: 0,
@@ -2221,24 +2487,63 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                 borderRadius: "2px",
                                 background: "transparent",
                                 color: "inherit",
-                                cursor: "zoom-out",
                                 display: "flex",
                                 flexDirection: "column",
                                 alignItems: "stretch",
                                 justifyContent: "center",
                               }}
                             >
-                              <FitText
-                                text={focusedValue}
-                                accessibleLabel={`${driveTitles[key]}: ${focusedTitle} ${focusedValue}`}
-                                maxFontSize={Math.round(config.fontSize * 2.7)}
-                                minFontSize={8}
-                                fontFamily={fontFamily}
-                                noWrap
-                                uppercase={false}
-                              />
+                              <button
+                                type="button"
+                                aria-label={`Restore ${driveTitles[key]} status readouts from ${focusedTitle}`}
+                                title="Click to restore the normal status readout"
+                                onClick={restoreReadouts}
+                                style={{
+                                  flex: "1 1 0",
+                                  minWidth: 0,
+                                  minHeight: 0,
+                                  padding: 0,
+                                  border: 0,
+                                  background: "transparent",
+                                  color: "inherit",
+                                  cursor: "zoom-out",
+                                }}
+                              >
+                                <FitText
+                                  text={focusedValue}
+                                  announce={false}
+                                  accessibleLabel={`${driveTitles[key]}: ${focusedTitle} ${focusedValue}`}
+                                  maxFontSize={Math.round(config.fontSize * 2.7)}
+                                  minFontSize={8}
+                                  fontFamily={ODRIVE_NUMBER_FONT_FAMILY}
+                                  noWrap
+                                  uppercase={false}
+                                />
+                              </button>
                               {focusedUnit && (
-                                <div style={{ flex: "0 0 20%", minWidth: 0, minHeight: 0 }}>
+                                <button
+                                  type="button"
+                                  aria-label={
+                                    focusedUnitAction
+                                      ? focusedUnitAction.label
+                                      : `Restore ${driveTitles[key]} status readouts`
+                                  }
+                                  title={
+                                    focusedUnitAction
+                                      ? focusedUnitAction.label
+                                      : "Click to restore the normal status readout"
+                                  }
+                                  onClick={focusedUnitAction?.onClick ?? restoreReadouts}
+                                  style={{
+                                    flex: "0 0 20%",
+                                    minWidth: 0,
+                                    minHeight: 0,
+                                    padding: 0,
+                                    border: 0,
+                                    background: "transparent",
+                                    cursor: focusedUnitAction ? "pointer" : "zoom-out",
+                                  }}
+                                >
                                   <FitText
                                     text={focusedUnit}
                                     accessibleLabel={`${focusedUnit} units`}
@@ -2248,9 +2553,9 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                     noWrap
                                     uppercase={false}
                                   />
-                                </div>
+                                </button>
                               )}
-                            </button>
+                            </div>
                           )}
                         </div>
                       ) : (
@@ -2293,6 +2598,11 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                             const accessibleLabel = `${driveTitles[key]}: ${
                               group.title ? `${group.title} ` : ""
                             }${description}`;
+                            const rowUnitSetting = measurementUnitSetting(row.field);
+                            const rowUnitAction = rowUnitSetting
+                              ? unitActions[rowUnitSetting]
+                              : undefined;
+                            const UnitElement = rowUnitAction ? "button" : "div";
                             return row.fullWidth === true ? (
                               <div
                                 key={rowIndex}
@@ -2327,9 +2637,11 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                             ) : (
                               <div
                                 key={rowIndex}
+                                data-odrive-measurement-row=""
                                 style={{
                                   display: "grid",
-                                  gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+                                  gridTemplateColumns:
+                                    "minmax(0, 11fr) minmax(0, 8fr) minmax(0, 3fr)",
                                   gap: "4px",
                                   minHeight: 0,
                                 }}
@@ -2362,7 +2674,8 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                     text={`${row.label}:`}
                                     accessibleLabel={row.label}
                                     color="#a8c3c6"
-                                    maxFontSize={Math.round(config.fontSize * 0.55)}
+                                    maxFontSize={measurementFontSize}
+                                    minFontSize={measurementFontSize}
                                     fontFamily={fontFamily}
                                     noWrap
                                     align="left"
@@ -2397,10 +2710,12 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                     }}
                                   >
                                     <FitText
-                                      text={value}
+                                      text={row.value}
+                                      announce={false}
                                       accessibleLabel={accessibleLabel}
-                                      maxFontSize={Math.round(config.fontSize * 0.55)}
-                                      fontFamily={fontFamily}
+                                      maxFontSize={measurementFontSize}
+                                      minFontSize={measurementFontSize}
+                                      fontFamily={ODRIVE_NUMBER_FONT_FAMILY}
                                       noWrap
                                       align="right"
                                       uppercase={false}
@@ -2408,15 +2723,42 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                   </button>
                                 ) : (
                                   <FitText
-                                    text={value}
+                                    text={row.value}
                                     accessibleLabel={accessibleLabel}
-                                    maxFontSize={Math.round(config.fontSize * 0.55)}
-                                    fontFamily={fontFamily}
+                                    maxFontSize={measurementFontSize}
+                                    minFontSize={measurementFontSize}
+                                    fontFamily={ODRIVE_NUMBER_FONT_FAMILY}
                                     noWrap
                                     align="right"
                                     uppercase={false}
                                   />
                                 )}
+                                <UnitElement
+                                  type={rowUnitAction ? "button" : undefined}
+                                  aria-label={rowUnitAction?.label}
+                                  title={rowUnitAction?.label}
+                                  onClick={rowUnitAction?.onClick}
+                                  style={{
+                                    minWidth: 0,
+                                    minHeight: 0,
+                                    padding: 0,
+                                    border: 0,
+                                    background: "transparent",
+                                    cursor: rowUnitAction ? "pointer" : undefined,
+                                  }}
+                                >
+                                  <FitText
+                                    text={row.unit ?? ""}
+                                    accessibleLabel={`${row.unit ?? ""} units`}
+                                    color="#a8c3c6"
+                                    maxFontSize={measurementFontSize}
+                                    minFontSize={measurementFontSize}
+                                    fontFamily={fontFamily}
+                                    noWrap
+                                    align="left"
+                                    uppercase={false}
+                                  />
+                                </UnitElement>
                               </div>
                             );
                           })}

@@ -126,3 +126,69 @@ test("uses readable rounded bounds across positive, negative, and small values",
   assert.equal(constant.min, 0);
   assert.ok(Math.abs(constant.max - 12) < 1e-12);
 });
+
+test("converts velocity history for display without modifying the recorded samples", () => {
+  const samples = [
+    { time: 0, values: { vel_estimate: -0.5 } },
+    { time: 100, values: {} },
+    { time: 200, values: { vel_estimate: 1 } },
+  ];
+  const original = structuredClone(samples);
+  const rps = graphGeometry(samples, "vel_estimate", 200);
+  const rpm = graphGeometry(samples, "vel_estimate", 200, 60);
+  assert.equal(rpm.lastValue, 60);
+  assert.ok(rpm.min <= -30 && rpm.max >= 60);
+  assert.equal(rpm.paths.length, 2);
+  const lastY = Number([...rpm.paths[1].matchAll(/[ML][\d.]+,([\d.]+)/g)].at(-1)[1]);
+  assert.ok(Math.abs(lastY - (100 - ((60 - rpm.min) / (rpm.max - rpm.min)) * 100)) < 0.01);
+  assert.deepEqual(samples, original);
+  assert.deepEqual(graphGeometry(samples, "vel_estimate", 200, 1), rps);
+});
+
+test("does not plot invalid or overflowing converted velocity values", () => {
+  const samples = [
+    { time: 0, values: { vel_estimate: 1 } },
+    { time: 100, values: { vel_estimate: Number.MAX_VALUE } },
+    { time: 200, values: { vel_estimate: "2" } },
+    { time: 300, values: { vel_estimate: 0 } },
+  ];
+  const graph = graphGeometry(samples, "vel_estimate", 300, 60);
+  assert.equal(graph.lastValue, 0);
+  assert.equal(graph.paths.length, 2);
+  assert.ok(graph.paths.every((path) => !path.includes("NaN") && !path.includes("Infinity")));
+  assert.equal(graphGeometry(samples.slice(1, 3), "vel_estimate", 200, 60), undefined);
+});
+
+test("converts both temperature scale and offset without turning missing samples into 32 F", () => {
+  const samples = [
+    { time: 0, values: { fet_temperature: -40 } },
+    { time: 100, values: { fet_temperature: 0 } },
+    { time: 200, values: {} },
+    { time: 300, values: { fet_temperature: 100 } },
+  ];
+  const original = structuredClone(samples);
+  const fahrenheit = graphGeometry(samples, "fet_temperature", 300, 1.8, 32);
+  assert.equal(fahrenheit.lastValue, 212);
+  assert.equal(fahrenheit.paths.length, 2);
+  assert.ok(fahrenheit.min <= -40 && fahrenheit.max >= 212);
+  const firstPathYs = [...fahrenheit.paths[0].matchAll(/[ML][\d.]+,([\d.]+)/g)]
+    .map((match) => Number(match[1]));
+  const yAt32 = 100 - ((32 - fahrenheit.min) / (fahrenheit.max - fahrenheit.min)) * 100;
+  assert.ok(Math.abs(firstPathYs[1] - yAt32) < 0.01);
+  assert.deepEqual(samples, original);
+  assert.equal(graphGeometry(samples, "fet_temperature", 300).lastValue, 100);
+});
+
+test("graphs converted angular position without wrapping accumulated revolutions", () => {
+  const samples = [
+    { time: 0, values: { pos_estimate: -1 } },
+    { time: 100, values: { pos_estimate: 2 } },
+  ];
+  const radians = graphGeometry(samples, "pos_estimate", 100, 2 * Math.PI);
+  const degrees = graphGeometry(samples, "pos_estimate", 100, 360);
+  assert.equal(radians.lastValue, 4 * Math.PI);
+  assert.equal(degrees.lastValue, 720);
+  assert.ok(radians.min <= -2 * Math.PI && radians.max >= 4 * Math.PI);
+  assert.ok(degrees.min <= -360 && degrees.max >= 720);
+  assert.equal(samples[1].values.pos_estimate, 2);
+});

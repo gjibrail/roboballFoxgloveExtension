@@ -36,7 +36,6 @@ export type FaultRow = {
   alert?: boolean;
   caution?: boolean;
   suberror?: boolean;
-  latchable?: boolean;
   description?: string;
 };
 
@@ -54,22 +53,10 @@ export function newFaultHistory(source: string): FaultHistory {
 
 export function observeFaultStatus(
   history: FaultHistory,
-  activeErrors: unknown,
+  _activeErrors: unknown,
   disarmReason: unknown,
 ): FaultHistory {
   let { rows, lastDisarm, nextDetailId, detailRequest } = history;
-  if (isErrorMask(activeErrors) && activeErrors !== 0) {
-    rows = mergeLatchedFaultRows(
-      rows,
-      describeODriveErrors(activeErrors).map((error) => ({
-        faultKey: `odrive:${error}`,
-        label: "",
-        value: error,
-        fullWidth: true,
-        alert: true,
-      })),
-    );
-  }
   if (isErrorMask(disarmReason) && disarmReason !== lastDisarm) {
     if (detailRequest && !detailRequest.complete) {
       rows = mergeLatchedFaultRows(rows, [
@@ -168,10 +155,6 @@ export function mergeLatchedFaultRows<T extends { faultKey: string }>(
     }
   }
   return rows;
-}
-
-export function latchableFaultRows<T extends { latchable?: boolean }>(rows: readonly T[]): T[] {
-  return rows.filter((row) => row.latchable !== false);
 }
 
 export function orderFaultRowsBySeverity<

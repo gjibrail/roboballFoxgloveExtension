@@ -4,7 +4,7 @@
   "description": "Robot enable state panel",
   "publisher": "Robotics Automation and Design Lab",
   "homepage": "",
-  "version": "0.0.91",
+  "version": "0.0.100",
   "license": "UNLICENSED",
   "main": "./dist/extension.js",
   "keywords": [],

@@ -1,0 +1,389 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const {
+  MEASUREMENT_AVERAGE_WINDOW_MS,
+  newMeasurementHistory,
+  smoothMeasurements,
+} = require("../src/odriveMeasurements.ts");
+
+test("smooths numeric telemetry with a time-based moving average", () => {
+  const history = newMeasurementHistory();
+  assert.deepEqual(smoothMeasurements(history, 0, { vel_estimate: 0 }), { vel_estimate: 0 });
+  assert.deepEqual(smoothMeasurements(history, 100, { vel_estimate: 10 }), {
+    vel_estimate: 5,
+  });
+  assert.deepEqual(smoothMeasurements(history, 200, { vel_estimate: 20 }), {
+    vel_estimate: 10,
+  });
+  assert.equal(
+    smoothMeasurements(history, 2 * MEASUREMENT_AVERAGE_WINDOW_MS + 1, {
+      vel_estimate: 40,
+    }).vel_estimate,
+    40,
+  );
+});
+
+test("leaves error flags untouched and resets a measurement average on missing data or seek", () => {
+  const history = newMeasurementHistory();
+  assert.deepEqual(smoothMeasurements(history, 100, { pos_estimate: 2, active_errors: 8 }), {
+    pos_estimate: 2,
+  });
+  assert.deepEqual(smoothMeasurements(history, 200, { pos_estimate: 4, active_errors: 0 }), {
+    pos_estimate: 3,
+  });
+  assert.deepEqual(smoothMeasurements(history, 250, { active_errors: 0 }), {});
+  assert.deepEqual(smoothMeasurements(history, 300, { pos_estimate: 9 }), {
+    pos_estimate: 9,
+  });
+  assert.deepEqual(smoothMeasurements(history, 50, { pos_estimate: 12 }), {
+    pos_estimate: 12,
+  });
+});
+
+test("keeps the window boundary and replaces duplicate timestamps", () => {
+  const history = newMeasurementHistory();
+  smoothMeasurements(history, 0, { vel_estimate: 2 });
+  smoothMeasurements(history, 300, { vel_estimate: 4 });
+  assert.equal(smoothMeasurements(history, 300, { vel_estimate: 8 }).vel_estimate, 5);
+  assert.equal(smoothMeasurements(history, 301, { vel_estimate: 10 }).vel_estimate, 9);
+  assert.equal(smoothMeasurements(history, 601, { vel_estimate: 12 }).vel_estimate, 11);
+});
+
+test("handles invalid fields, backward time, and large values after expiry", () => {
+  const history = newMeasurementHistory();
+  smoothMeasurements(history, 0, { pos_estimate: 1e20, vel_estimate: 1 });
+  smoothMeasurements(history, 1, { pos_estimate: 1, vel_estimate: NaN });
+  assert.equal(smoothMeasurements(history, 301, { pos_estimate: 1 }).pos_estimate, 1);
+  assert.deepEqual(smoothMeasurements(history, 302, { vel_estimate: 7 }), { vel_estimate: 7 });
+  assert.deepEqual(smoothMeasurements(history, 2, { vel_estimate: 3 }), { vel_estimate: 3 });
+  assert.deepEqual(smoothMeasurements(history, NaN, { vel_estimate: 9 }), {});
+  assert.deepEqual(smoothMeasurements(history, 3, { vel_estimate: 5 }), { vel_estimate: 4 });
+
+  const overflow = newMeasurementHistory();
+  smoothMeasurements(overflow, 0, { pos_estimate: Number.MAX_VALUE });
+  assert.equal(
+    smoothMeasurements(overflow, 1, { pos_estimate: Number.MAX_VALUE }).pos_estimate,
+    Infinity,
+  );
+  assert.equal(smoothMeasurements(overflow, 301, { pos_estimate: 1 }).pos_estimate, Number.MAX_VALUE / 2);
+});
+
+test("matches the moving average across a long stream and compacts expired points", () => {
+  const history = newMeasurementHistory();
+  let expected = [];
+  for (let time = 0; time < 10000; time++) {
+    const value = (time % 17) - 8;
+    expected = expected.filter((point) => point.time >= time - MEASUREMENT_AVERAGE_WINDOW_MS);
+    expected.push({ time, value });
+    const average = expected.reduce((sum, point) => sum + point.value, 0) / expected.length;
+    assert.equal(smoothMeasurements(history, time, { vel_estimate: value }).vel_estimate, average);
+  }
+  const queue = history.fields.vel_estimate;
+  assert.ok(queue.points.length <= 2 * (MEASUREMENT_AVERAGE_WINDOW_MS + 1));
+});
+
+test("renders committed telemetry, switches saved measurement units, and completes frames on unmount", () => {
+  const fs = require("node:fs");
+  const Module = require("node:module");
+  const React = require("react");
+  const typescript = require("typescript");
+  const dispatcher = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher;
+  const originalLoad = Module._load;
+  const originalTs = require.extensions[".ts"];
+  const originalTsx = require.extensions[".tsx"];
+  const originalWindow = global.window;
+  const slots = [];
+  let cursor = 0;
+  let dirty = false;
+  let effects = [];
+  const changed = (a, b) =>
+    !a || !b || a.length !== b.length || a.some((value, index) => !Object.is(value, b[index]));
+  const effect = (fn, deps) => {
+    const index = cursor++;
+    const slot = slots[index] || (slots[index] = {});
+    if (changed(slot.deps, deps)) {
+      slot.deps = deps;
+      effects.push(() => {
+        slot.cleanup?.();
+        slot.cleanup = fn();
+      });
+    }
+  };
+  const hooks = {
+    useState(initial) {
+      const index = cursor++;
+      if (!slots[index]) {
+        const slot = (slots[index] = { value: typeof initial === "function" ? initial() : initial });
+        slot.set = (update) => {
+          const next = typeof update === "function" ? update(slot.value) : update;
+          if (!Object.is(next, slot.value)) {
+            slot.value = next;
+            dirty = true;
+          }
+        };
+      }
+      return [slots[index].value, slots[index].set];
+    },
+    useRef(initial) {
+      const index = cursor++;
+      return slots[index] || (slots[index] = { current: initial });
+    },
+    useMemo(fn, deps) {
+      const index = cursor++;
+      if (!slots[index] || changed(slots[index].deps, deps)) {
+        slots[index] = { value: fn(), deps };
+      }
+      return slots[index].value;
+    },
+    useCallback(fn, deps) {
+      return this.useMemo(() => fn, deps);
+    },
+    useEffect: effect,
+    useLayoutEffect: effect,
+  };
+  const root = {
+    render(element) {
+      this.element = element;
+      dirty = true;
+      this.flush();
+    },
+    flush() {
+      let renders = 0;
+      while (dirty) {
+        assert.ok(++renders < 20, "unexpected render loop");
+        dirty = false;
+        cursor = 0;
+        effects = [];
+        dispatcher.current = hooks;
+        this.committed = this.element.type(this.element.props);
+        dispatcher.current = null;
+        effects.forEach((run) => run());
+      }
+    },
+    unmount() {
+      slots.forEach((slot) => {
+        if (slot?.cleanup) {
+          const cleanup = slot.cleanup;
+          slot.cleanup = undefined;
+          cleanup();
+        }
+      });
+    },
+  };
+  const hasText = (node, text) => {
+    if (Array.isArray(node)) {
+      return node.some((child) => hasText(child, text));
+    }
+    return (
+      node != undefined &&
+      typeof node === "object" &&
+      (node.props?.text === text || hasText(node.props?.children, text))
+    );
+  };
+  const findAll = (node, predicate) => {
+    if (Array.isArray(node)) {
+      return node.flatMap((child) => findAll(child, predicate));
+    }
+    if (node == undefined || typeof node !== "object") {
+      return [];
+    }
+    return [...(predicate(node) ? [node] : []), ...findAll(node.props?.children, predicate)];
+  };
+  const unitButtons = (kind = "Velocity") =>
+    findAll(root.committed, (node) => node.type === "button" &&
+      node.props["aria-label"]?.startsWith(`${kind} units:`));
+  const button = (label) =>
+    findAll(root.committed, (node) => node.type === "button" &&
+      node.props["aria-label"]?.startsWith(label))[0];
+  try {
+    Module._load = function (request, ...args) {
+      return request === "react-dom/client" ? { createRoot: () => root } : originalLoad.call(this, request, ...args);
+    };
+    for (const extension of [".ts", ".tsx"]) {
+      require.extensions[extension] = (module, filename) =>
+        module._compile(
+          typescript.transpileModule(fs.readFileSync(filename, "utf8"), {
+            compilerOptions: {
+              module: typescript.ModuleKind.CommonJS,
+              jsx: typescript.JsxEmit.ReactJSX,
+              esModuleInterop: true,
+            },
+          }).outputText,
+          filename,
+        );
+    }
+    global.window = { setTimeout: () => 1, clearTimeout() {} };
+    let savedState;
+    let panelSettings;
+    const context = {
+      panelElement: {},
+      initialState: {},
+      subscribe() {},
+      watch() {},
+      saveState(state) { savedState = state; },
+      updatePanelSettingsEditor(settings) { panelSettings = settings; },
+    };
+    const cleanup = require("../src/ODrivePanel.tsx").initODrivePanel(context);
+    const calls = [];
+    context.onRender(
+      {
+        currentFrame: ["/pitch/odrv1", "/pitch/odrv2", "/roll/odrv1", "/roll/odrv2"].map(
+          (prefix, index) => ({
+            topic: `${prefix}/odrive_status_advanced`,
+            receiveTime: { sec: 1, nsec: 0 },
+            message: {
+              pos_estimate: [42, 0, 1, -1][index],
+              vel_estimate: [-0.5, 0, 1, "bad"][index],
+              fet_temperature: [0, -40, undefined, "bad"][index],
+              motor_temperature: 100,
+              axis_state: 8,
+              active_errors: 0,
+              disarm_reason: 0,
+            },
+          }),
+        ),
+      },
+      () => calls.push(["frame", hasText(root.committed, "42.00") && hasText(root.committed, "rev")]),
+    );
+    assert.deepEqual(calls, []);
+    assert.equal(hasText(root.committed, "42.00"), false);
+    root.flush();
+    assert.deepEqual(calls, [["frame", true]]);
+    const measurementRows = findAll(root.committed, (node) =>
+      node.props?.["data-odrive-measurement-row"] !== undefined);
+    assert.equal(measurementRows.length, 24);
+    const readouts = measurementRows.flatMap((row) =>
+      findAll(row, (node) => typeof node.props?.text === "string"));
+    assert.equal(readouts.length, 72);
+    assert.equal(new Set(readouts.map((node) => node.props.maxFontSize)).size, 1);
+    assert.ok(readouts.every((node) => node.props.minFontSize === node.props.maxFontSize));
+    assert.equal(savedState.positionUnit, "rev");
+    assert.equal(savedState.temperatureUnit, "\u00b0C");
+    unitButtons("Position")[0].props.onClick();
+    root.flush();
+    assert.equal(savedState.positionUnit, "rad");
+    assert.ok(button("Expand STEER 1: MOTION POSITION: 6.28 rad"));
+    unitButtons("Position")[0].props.onClick();
+    root.flush();
+    assert.equal(savedState.positionUnit, "deg");
+    assert.ok(button("Expand STEER 1: MOTION POSITION: 360 deg"));
+    assert.ok(button("Expand STEER 2: MOTION POSITION: -360 deg"));
+    unitButtons("Position")[0].props.onClick();
+    root.flush();
+    assert.equal(savedState.positionUnit, "rev");
+    assert.equal(savedState.velocityUnit, "rps");
+    assert.equal(unitButtons().length, 4);
+    assert.equal(hasText(root.committed, "-0.50"), true);
+    unitButtons()[0].props.onClick();
+    root.flush();
+    assert.equal(savedState.velocityUnit, "rpm");
+    assert.ok(unitButtons().every((node) => node.props["aria-label"].includes("units: rpm")));
+    assert.equal(hasText(root.committed, "-30"), true);
+    assert.equal(hasText(root.committed, "60"), true);
+    assert.ok(button("Expand DRIVE 2: MOTION VELOCITY: 0 rpm"));
+    assert.equal(hasText(root.committed, "INVALID"), true);
+    const settings = { action: "update", payload: {
+      path: ["measurements", "velocityUnit"], input: "select", value: "rps",
+    }};
+    panelSettings.actionHandler(settings);
+    root.flush();
+    assert.equal(savedState.velocityUnit, "rps");
+    assert.equal(hasText(root.committed, "-0.50"), true);
+    panelSettings.actionHandler({ ...settings, payload: { ...settings.payload, value: "rpm" } });
+    root.flush();
+    assert.equal(savedState.velocityUnit, "rpm");
+    button("Expand DRIVE 1: MOTION VELOCITY").props.onClick();
+    root.flush();
+    assert.ok(button("Restore DRIVE 1 status readouts from MOTION / VELOCITY"));
+    unitButtons()[0].props.onClick();
+    root.flush();
+    assert.equal(savedState.velocityUnit, "rps");
+    assert.equal(hasText(root.committed, "-0.50"), true);
+    button("Restore DRIVE 1 status readouts from MOTION / VELOCITY").props.onClick();
+    root.flush();
+    button("Graph DRIVE 1 MOTION VELOCITY").props.onClick();
+    root.flush();
+    let chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
+    assert.equal(chart.props.unit, "rps");
+    const recorded = structuredClone(chart.props.samples);
+    chart.props.onUnitClick();
+    root.flush();
+    chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
+    assert.equal(chart.props.unit, "rpm");
+    assert.equal(chart.props.value, "-30");
+    assert.deepEqual(chart.props.samples, recorded);
+    assert.match(chart.type(chart.props).props["aria-label"], /range -35 to 0$/);
+    chart.props.onClose();
+    root.flush();
+    button("Graph DRIVE 1 MOTION POSITION").props.onClick();
+    root.flush();
+    chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
+    chart.props.onUnitClick();
+    root.flush();
+    chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
+    assert.equal(chart.props.unit, "rad");
+    assert.equal(chart.props.value, "2.64e+2");
+    assert.deepEqual(chart.props.samples, recorded);
+    chart.props.onUnitClick();
+    root.flush();
+    assert.equal(savedState.positionUnit, "deg");
+    chart.props.onClose();
+    root.flush();
+    button("DRIVE 1 next page").props.onClick();
+    root.flush();
+    button("Show DRIVE 1 page on all drives").props.onClick();
+    root.flush();
+    assert.equal(unitButtons("Temperature").length, 8);
+    unitButtons("Temperature")[0].props.onClick();
+    root.flush();
+    assert.equal(savedState.temperatureUnit, "\u00b0F");
+    assert.ok(button("Expand DRIVE 1: TEMPERATURE FET: 32.0 \u00b0F"));
+    assert.ok(button("Expand DRIVE 1: TEMPERATURE MOTOR: 212.0 \u00b0F"));
+    assert.ok(button("Expand DRIVE 2: TEMPERATURE FET: -40.0 \u00b0F"));
+    assert.ok(findAll(root.committed, (node) =>
+      node.props?.accessibleLabel === "STEER 1: TEMPERATURE FET: -- \u00b0F").length);
+    assert.ok(findAll(root.committed, (node) =>
+      node.props?.accessibleLabel === "STEER 2: TEMPERATURE FET: INVALID \u00b0F").length);
+    button("Graph DRIVE 1 TEMPERATURE FET").props.onClick();
+    root.flush();
+    chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
+    assert.equal(chart.props.value, "32.0");
+    assert.match(chart.type(chart.props).props["aria-label"], /range 0.0 to 40.0$/);
+    chart.props.onUnitClick();
+    root.flush();
+    chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
+    assert.equal(chart.props.unit, "\u00b0C");
+    assert.equal(chart.props.value, "0.0");
+    assert.deepEqual(chart.props.samples, recorded);
+    for (const [key, value] of [["temperatureUnit", "\u00b0F"], ["positionUnit", "rad"]]) {
+      panelSettings.actionHandler({ action: "update", payload: {
+        path: ["measurements", key], input: "select", value,
+      }});
+      root.flush();
+      assert.equal(savedState[key], value);
+    }
+    context.onRender({}, () => calls.push(["empty"]));
+    context.onRender({}, () => calls.push(["empty2"]));
+    assert.equal(calls.length, 1);
+    root.flush();
+    assert.deepEqual(calls.slice(1), [["empty"], ["empty2"]]);
+    context.onRender({}, () => calls.push(["cleanup"]));
+    cleanup();
+    assert.deepEqual(calls.at(-1), ["cleanup"]);
+    assert.equal(calls.length, 4);
+    assert.equal(context.onRender, undefined);
+    slots.length = 0;
+    const restoredContext = { ...context, initialState: savedState };
+    const cleanupRestored = require("../src/ODrivePanel.tsx").initODrivePanel(restoredContext);
+    assert.equal(savedState.velocityUnit, "rpm");
+    assert.equal(savedState.positionUnit, "rad");
+    assert.equal(savedState.temperatureUnit, "\u00b0F");
+    cleanupRestored();
+  } finally {
+    dispatcher.current = null;
+    Module._load = originalLoad;
+    require.extensions[".ts"] = originalTs;
+    require.extensions[".tsx"] = originalTsx;
+    global.window = originalWindow;
+  }
+});

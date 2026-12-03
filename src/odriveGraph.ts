@@ -33,6 +33,8 @@ export function graphGeometry(
   samples: GraphSample[],
   field: string,
   now: number,
+  valueScale = 1,
+  valueOffset = 0,
 ): { min: number; max: number; zeroY: number; paths: string[]; lastValue: number } | undefined {
   if (!Number.isFinite(now)) {
     return undefined;
@@ -41,7 +43,8 @@ export function graphGeometry(
     (sample) => sample.time >= now - GRAPH_WINDOW_MS && sample.time <= now,
   );
   const values = visible.flatMap((sample) => {
-    const value = sample.values[field];
+    const raw = sample.values[field];
+    const value = typeof raw === "number" ? raw * valueScale + valueOffset : raw;
     return typeof value === "number" && Number.isFinite(value) ? [value] : [];
   });
   if (values.length === 0) {
@@ -78,7 +81,8 @@ export function graphGeometry(
     }
   };
   for (const sample of visible) {
-    const value = sample.values[field];
+    const raw = sample.values[field];
+    const value = typeof raw === "number" ? raw * valueScale + valueOffset : raw;
     if (sample.breakBefore === true) {
       finishPath();
       previousTime = undefined;

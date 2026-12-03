@@ -1,4 +1,31 @@
 type IndexState = "waiting" | "found" | "missing" | "error";
+type Mapper = "commutation_mapper" | "pos_vel_mapper";
+type IndexCounters = { required: boolean; counts: { mapper: Mapper; count: bigint }[] };
+
+export async function readConfiguredIndexCounters(
+  readEndpoint: (name: string, type: "bool" | "uint32") => Promise<boolean | bigint>,
+): Promise<IndexCounters> {
+  const mappers: Mapper[] = ["commutation_mapper", "pos_vel_mapper"];
+  const configured: Mapper[] = [];
+  for (const mapper of mappers) {
+    const enabled = await readEndpoint(`axis0.${mapper}.config.use_index_gpio`, "bool");
+    if (typeof enabled !== "boolean") {
+      throw new Error(`Invalid index GPIO configuration for ${mapper}`);
+    }
+    if (enabled) {
+      configured.push(mapper);
+    }
+  }
+  const counts: IndexCounters["counts"] = [];
+  for (const mapper of configured) {
+    const count = await readEndpoint(`axis0.${mapper}.n_index_events`, "uint32");
+    if (typeof count !== "bigint" || count < 0n || count > 0xffffffffn) {
+      throw new Error(`Invalid index event count for ${mapper}`);
+    }
+    counts.push({ mapper, count });
+  }
+  return { required: configured.length > 0, counts };
+}
 
 export function startIndexPolling({
   service,
@@ -7,7 +34,7 @@ export function startIndexPolling({
   onStatus,
 }: {
   service: string;
-  readCount: () => Promise<bigint>;
+  readCount: () => Promise<bigint | IndexCounters>;
   controlLocks: Set<string>;
   onStatus: (state: IndexState, detail: string) => void;
 }): () => void {
@@ -43,11 +70,28 @@ export function startIndexPolling({
     controlLocks.add(service);
     void (async () => {
       try {
-        const count = await readCount();
-        report(
-          count > 0n ? "found" : "missing",
-          `Reported index event count: ${count}. The counter also increments on set_abs_pos().`,
-        );
+        const result = await readCount();
+        if (typeof result === "bigint") {
+          report(
+            result > 0n ? "found" : "missing",
+            `Reported index event count: ${result}. The counter also increments on set_abs_pos().`,
+          );
+        } else {
+          if (result.required !== Boolean(result.counts.length)) {
+            throw new Error("Invalid configured mapper index result");
+          }
+          if (!result.required) {
+            report(
+              "found",
+              "No index GPIO configured on either mapper. Configuration changes take effect after reboot; this may not reflect the applied configuration.",
+            );
+          } else {
+            report(
+              result.counts.every(({ count }) => count > 0n) ? "found" : "missing",
+              `Reported index event counts: ${result.counts.map(({ mapper, count }) => `${mapper}: ${count}`).join(", ")}. The counters also increment on set_abs_pos().`,
+            );
+          }
+        }
         scheduleStale();
       } catch (error) {
         report(

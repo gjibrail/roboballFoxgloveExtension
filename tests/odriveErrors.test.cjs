@@ -3,7 +3,6 @@ const { test } = require("node:test");
 
 const {
   describeODriveErrors,
-  latchableFaultRows,
   mergeLatchedFaultRows,
   orderFaultRowsBySeverity,
   odriveBannerState,
@@ -16,42 +15,67 @@ const {
   updateHistoricalDetail,
 } = require("../src/odriveErrors.ts");
 
-test("captures transient active errors and historical disarms across a message batch", () => {
+test("keeps disarm history while active errors clear automatically", () => {
   const history = [
     { active: 8, disarm: 8 },
     { active: 0, disarm: 8 },
-  ].reduce((state, sample) => observeFaultStatus(state, sample.active, sample.disarm), newFaultHistory("drive"));
-  assert.deepEqual(history.rows.map((row) => row.value), [
-    "MISSING ESTIMATE",
-    "LAST DISARM: MISSING ESTIMATE",
-    "LAST DISARM DETAIL: WAITING",
-  ]);
-  const result = updateHistoricalDetail(history, history.detailRequest.id, { message: "NO VEL EST / CTRL", description: "detail", complete: true });
-  assert.equal(result.rows[2].value, "LAST DISARM DETAIL: NO VEL EST / CTRL");
+  ].reduce(
+    (state, sample) => observeFaultStatus(state, sample.active, sample.disarm),
+    newFaultHistory("drive"),
+  );
+  assert.deepEqual(
+    history.rows.map((row) => row.value),
+    ["LAST DISARM: MISSING ESTIMATE", "LAST DISARM DETAIL: WAITING"],
+  );
+  const result = updateHistoricalDetail(history, history.detailRequest.id, {
+    message: "NO VEL EST / CTRL",
+    description: "detail",
+    complete: true,
+  });
+  assert.equal(result.rows[1].value, "LAST DISARM DETAIL: NO VEL EST / CTRL");
   assert.equal(result.detailRequest.complete, true);
 });
 
-test("acknowledges historical disarms without hiding active or new faults", () => {
+test("does not retain an active error when it clears without a disarm", () => {
+  let history = observeFaultStatus(newFaultHistory("drive"), 8, 0);
+  assert.deepEqual(history.rows, []);
+  history = observeFaultStatus(history, 0, 0);
+  assert.deepEqual(history.rows, []);
+});
+
+test("acknowledges historical disarms and captures later disarm changes", () => {
   let history = observeFaultStatus(newFaultHistory("drive"), 8, 8);
   const oldId = history.detailRequest.id;
-  history = clearFaultHistory(history, history.rows.filter((row) => row.faultKey === "odrive:MISSING ESTIMATE"));
+  history = clearFaultHistory(history, []);
   history = observeFaultStatus(history, 0, 8);
-  assert.deepEqual(history.rows.map((row) => row.value), ["MISSING ESTIMATE"]);
-  assert.equal(updateHistoricalDetail(history, oldId, { message: "OLD", description: "old", complete: true }), history);
+  assert.deepEqual(history.rows, []);
+  assert.equal(
+    updateHistoricalDetail(history, oldId, { message: "OLD", description: "old", complete: true }),
+    history,
+  );
   history = clearFaultHistory(history, []);
   history = observeFaultStatus(history, 0, 0);
   history = observeFaultStatus(history, 0, 8);
   assert.equal(history.rows[0].value, "LAST DISARM: MISSING ESTIMATE");
   assert.notEqual(history.detailRequest.id, oldId);
-  assert.equal(updateHistoricalDetail(history, oldId, { message: "OLD", description: "old", complete: true }), history);
+  assert.equal(
+    updateHistoricalDetail(history, oldId, { message: "OLD", description: "old", complete: true }),
+    history,
+  );
 });
 
 test("does not attribute a delayed detail to a superseded disarm", () => {
   let history = observeFaultStatus(newFaultHistory("drive"), 0, 8);
   const id = history.detailRequest.id;
   history = observeFaultStatus(history, 0, 4);
-  assert.equal(history.rows.find((row) => row.faultKey === "disarm-detail:MISSING ESTIMATE").value, "LAST DISARM DETAIL UNAVAILABLE");
-  assert.equal(updateHistoricalDetail(history, id, { message: "OLD", description: "old", complete: true }), history);
+  assert.equal(
+    history.rows.find((row) => row.faultKey === "disarm-detail:MISSING ESTIMATE").value,
+    "LAST DISARM DETAIL UNAVAILABLE",
+  );
+  assert.equal(
+    updateHistoricalDetail(history, id, { message: "OLD", description: "old", complete: true }),
+    history,
+  );
   assert.ok(history.rows.some((row) => row.value === "LAST DISARM: TIMING ERROR"));
   assert.equal(observeFaultStatus(history, undefined, "invalid"), history);
 });
@@ -73,16 +97,6 @@ test("latched fault rows retain cleared errors and reset to currently active row
     { faultKey: "error:c", value: "C" },
   ]);
   assert.deepEqual(mergeLatchedFaultRows([], active), active);
-});
-
-test("live index and no-data rows are excluded from fault history", () => {
-  const rows = [
-    { faultKey: "odrive:active", value: "ACTIVE" },
-    { faultKey: "index:missing", value: "MISSING INDEX", latchable: false },
-    { faultKey: "odrive-status:waiting", value: "NO DATA", latchable: false },
-  ];
-
-  assert.deepEqual(latchableFaultRows(rows), [rows[0]]);
 });
 
 test("fault rows keep warnings above neutral rows and cautions", () => {

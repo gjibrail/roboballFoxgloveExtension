@@ -241,6 +241,7 @@ export function DevModeRibbon(): ReactElement {
 export function FitText({
   text,
   accessibleLabel,
+  announce = true,
   maxFontSize,
   minFontSize = 10,
   fontFamily,
@@ -251,6 +252,7 @@ export function FitText({
 }: {
   text: string;
   accessibleLabel: string;
+  announce?: boolean;
   maxFontSize: number;
   minFontSize?: number;
   fontFamily: string;
@@ -297,8 +299,8 @@ export function FitText({
   return (
     <div
       ref={containerRef}
-      role="status"
-      aria-live="polite"
+      role={announce ? "status" : undefined}
+      aria-live={announce ? "polite" : undefined}
       aria-label={accessibleLabel}
       style={{
         width: "100%",

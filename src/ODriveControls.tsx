@@ -108,6 +108,16 @@ export function ODriveControls(props: Props): ReactElement {
     () => searchResults.endpoints.filter(([name]) => group === "" || endpointGroup(name) === group),
     [searchResults, group],
   );
+  const endpointOptions = useMemo(
+    () =>
+      filteredEndpoints.map(([name, item]) => (
+        <option key={name} value={name}>
+          {name.slice(endpointGroup(name).length + 1)} - {endpointGroup(name)} ({item.id},{" "}
+          {item.type})
+        </option>
+      )),
+    [filteredEndpoints],
+  );
   const accessService = statusTopic(prefix, "access_value");
   const stateService = statusTopic(prefix, "request_axis_state");
   const saveTopic = statusTopic(prefix, "reboot_message");
@@ -754,12 +764,7 @@ export function ODriveControls(props: Props): ReactElement {
               <option value="" disabled>
                 {filteredEndpoints.length === 0 ? "No matching endpoints" : "Select an endpoint"}
               </option>
-              {filteredEndpoints.map(([name, item]) => (
-                <option key={name} value={name}>
-                  {name.slice(endpointGroup(name).length + 1)} - {endpointGroup(name)} ({item.id},{" "}
-                  {item.type})
-                </option>
-              ))}
+              {endpointOptions}
             </select>
           </label>
           {endpoint && !isValueType(endpoint.type) && <div>Unsupported type: {endpoint.type}</div>}

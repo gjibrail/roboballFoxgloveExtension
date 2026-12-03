@@ -1,10 +1,94 @@
 # RAD RoboBall Extension: project handoff
 
-Last updated: 2026-12-02. This document is a handoff, not a substitute for checking
+Last updated: 2026-12-03. This document is a handoff, not a substitute for checking
 the current source, `package.json`, and Foxglove layout. Update it when behavior,
 assumptions, the build process, or project status changes.
 
 ## End-of-session status
+
+Version 0.0.100 aligns graph unit labels with the panel's #78d1d6 cyan-blue and
+adds saved panel-wide position (rev/rad/deg) and temperature (Celsius/Fahrenheit)
+choices. Rev/rad use two decimals, deg uses rounded integers, and both temperature
+units share one-decimal/four-digit formatting. Unit buttons work in normal,
+focused, and paused graph views; defaults and existing velocity choices are
+preserved. Fahrenheit graph conversion applies both scale and offset to raw
+Celsius history before geometry calculations.
+Lint, TypeScript, and 27 relevant tests passed. Mocked-browser checks verified
+conversion/rounding, both temperature sensors across all drives, keyboard
+cycling, selected settings, matching graph-unit/header colors, the plotted
+32 F point for 0 C, and shared font sizing without clipping at 1000x720 and
+504x520. Packaging installed the extension and reported refreshing Foxglove.
+No visual Foxglove, installed Nasalization-font, or live-hardware check was made.
+The complete ODRIVE regression suite (68 tests) also passed before publishing
+these changes to GitHub.
+
+Version 0.0.99 unifies normal measurement font fitting across all four drives,
+limits unit labels to three characters, and adds a saved panel-wide rps/rpm
+selection by clicking velocity units or using Measurements settings. RPS uses
+two decimals, including 0.00 for tiny readings; RPM uses rounded integers through
+four digits, with scientific notation only for overflow. Graphs and focused
+views follow the selected units while smoothing and recording stay in raw rps.
+Lint, TypeScript, and 23 relevant tests passed. Mocked-browser checks verified
+one font size across all 24 normal rows (20 px at 1000x720 and 15 px at 504x520
+with the default setting and no faults), stable sizing across value changes,
+mixed status pages/fault rows, unit conversion/rounding, keyboard toggles,
+saved selection, and switching units in focused and paused graph views.
+Packaging installed the extension and reported refreshing Foxglove; no visual
+Foxglove, installed Nasalization-font, or live-hardware check was made.
+
+Version 0.0.98 rebalances normal measurement names, values, and units to a shared
+75% base font size (20 px at the default setting), with more width for names.
+Each row shrinks all three elements together on constrained layouts. Lint,
+TypeScript, and 11 relevant tests passed. Mocked-browser checks of controller and
+ODrive measurements at 1000x720 and 504x520 confirmed matching font sizes within
+each row, no clipped text, and no horizontal page overflow. Packaging installed
+the extension and reported refreshing Foxglove; no visual Foxglove or live-hardware
+check was made.
+
+Version 0.0.97 increases normal measurement numbers from 55% to 85% of the saved
+font size, without changing labels, units, or saved settings. Lint, TypeScript,
+and 11 relevant tests passed. Mocked-browser checks at 1000x720 and 504x520 found
+22 px and 17 px numbers respectively, no clipping across sampled sign/scientific
+notation changes, and stationary units. Packaging installed the extension and
+reported refreshing Foxglove; no visual Foxglove or live-hardware check was made.
+
+Version 0.0.96 stabilizes numeric readability with fixed decimal precision,
+monospace measurement digits independent of label font, and separate stationary
+unit columns. Lint, TypeScript, and 19 relevant tests passed. Mocked-browser checks
+at 1000x720 and 504x520 verified fixed unit positions and unchanged numeric font
+sizes across sampled values/sign changes, plus enlarged readouts and graph live
+values. Packaging installed the extension and reported refreshing Foxglove; no
+visual Foxglove or live-hardware check was performed.
+
+Version 0.0.95 defaults all four index-monitoring settings to off for new layouts
+and missing saved fields; saved true/false choices remain unchanged. Lint,
+TypeScript, 15 targeted tests, and fresh/saved configuration checks passed.
+Packaging installed the extension and reported refreshing Foxglove; no visual
+Foxglove or live-hardware verification was performed.
+
+Version 0.0.94 applies the independent implementation, performance, and UX review
+improvements: post-commit Foxglove render completion, queue-based moving averages,
+memoized endpoint options, quieter numeric live regions, and obsolete fault-latching
+API cleanup. Lint, TypeScript, and all 58 focused ODRIVE tests passed, including
+mocked render completion/cleanup ordering. A local four-drive 1 kHz smoothing
+benchmark over three seconds improved from 272.6 ms to 12.7 ms; this is not an
+end-to-end Foxglove performance measurement. Packaging installed the extension and
+reported refreshing Foxglove. No visual Foxglove, live-hardware, or screen-reader
+verification was performed. Existing resizing and index stale-timeout behavior
+were intentionally retained.
+
+Version 0.0.93 fixes the single-mapper index-counter assumption by checking each
+mapper's index-GPIO configuration, then only its configured index counters. This
+addresses passive commutation index search being obscured by an unused
+load-position mapper. Lint, TypeScript, and all 55 focused ODRIVE tests passed.
+The package was installed and the script reported refreshing Foxglove; no visual
+Foxglove or live-hardware verification was performed.
+
+On 2026-12-03, version 0.0.92 changed non-disarm faults to live rows and added a
+300 ms moving average to numeric ODRIVE measurements. Lint, TypeScript, and all 48
+focused ODRIVE tests passed. `npm run package` created the archive, installed the
+extension, and reported refreshing Foxglove. The panel was not visually checked in
+Foxglove or tested on live hardware.
 
 On 2026-11-30, version 0.0.66 was packaged and installed locally, and the packaging
 script reported refreshing Foxglove. The matching `.foxe` archive and installed
@@ -154,10 +238,9 @@ Foxglove. The changes still need a live-robot and Foxglove visual check.
 
 ## Starting on another computer
 
-1. Transfer or clone the entire source project, including this document, the lockfile,
-   and `.github/copilot-instructions.md`. This folder was not a Git repository when
-   the handoff was created. A private Git repository is recommended; it has not yet
-   been initialized or pushed.
+1. Clone [gjibrail/roboballFoxgloveExtension](https://github.com/gjibrail/roboballFoxgloveExtension)
+   or transfer the entire source project, including this document, the lockfile,
+   and `.github/copilot-instructions.md`. The project is tracked in Git on `main`.
 2. Install Node.js/npm and Foxglove Studio. From the project root, run `npm ci` to
    install the locked dependencies. Nasalization is optional and must be installed
    on the machine to use that font; otherwise the panels fall back to monospace.
@@ -317,8 +400,15 @@ the drive title banner gray.
 Graph history is collected even while a graph is closed, is transient, and is sampled
 at most once per 25 ms time bucket per drive. It uses message receive times and the
 Foxglove playback clock, and resets history and graph pauses on seek, topic changes,
-or manual-mode changes. Closing a graph or changing pages does not resume recording;
-open a graph and press RESUME to restart it.
+or manual-mode changes. Numeric measurement readouts and graph samples use a 300 ms
+moving average to reduce real-time jitter; error masks and axis states remain raw.
+The average uses per-field queues and running sums to avoid rescanning the window
+on every incoming sample; duplicate timestamps, expiry, and resets are preserved.
+Rapidly changing numeric readouts and chart values retain accessible labels but do
+not issue live-region announcements for every update. Discrete status and control
+feedback retain their existing announcements; other panels keep their defaults.
+Closing a graph or changing pages does not resume recording; open a graph and press
+RESUME to restart it.
 Missing or non-finite fields and gaps longer than three seconds break graph lines.
 Manual mode samples its simulated data every 200 ms. As with normal status, paused
 playback can trigger the wall-clock NO DATA timeout. A linked graph remains selected
@@ -349,8 +439,9 @@ procedure result and trajectory-done are not displayed. The ODrive page shows bu
 voltage and current and FET and motor temperatures from
 [`ODriveStatus.msg` at the same revision](https://github.com/tamu-edu/ros_odrive/blob/1d0bcbd8dc7e7f1cee13dc83ad2205255f6dfb82/msg/ODriveStatus.msg).
 
-Both pages show nonzero `odrive_status.active_errors` in red and retain observed
-faults until acknowledged. If controller data is available but ODrive error status is not, the
+Both pages show nonzero `odrive_status.active_errors` in red only while those bits
+remain active; cleared active errors disappear automatically. If controller data is
+available but ODrive error status is not, the
 controller page reports the error status as unavailable; malformed or missing error
 fields are also reported rather than treated as clear. The title is gray when error
 status is unknown, except that a known active error takes priority. Nonzero
@@ -364,9 +455,50 @@ fault. The controller status's heartbeat `Axis_Error` combines active errors and
 last disarm reason, so it is not used as the current active-error source. The mapping
 follows current ODrive documentation; the `REQUESTED_CURRENT_TOO_HIGH` flag is absent
 from the 0.6.9 reference. Check the robot's actual firmware and its error definitions.
-Floating-point values are rounded to at most four numeric digits, excluding decimal
-points and units. Scientific notation is used when fixed-point display would exceed
-that limit. Position is in rev, velocity in rev/s, torque in Nm, current in A, bus
+Measurement readouts retain two decimal places for rev/rad position, rps velocity,
+torque, current, and voltage, and one for temperatures and power. RPM velocity and
+degree position use rounded integers, with scientific notation only when rounding
+exceeds four digits.
+RPS velocity rounds tiny readings to 0.00 at two decimals, suppressing negative
+zero; RPM and degree position similarly round sub-integer readings to zero.
+This rounding is display-only.
+Numbers use the existing
+monospace fallback font independently of the saved label font, and normal readouts
+place right-aligned numbers and units in separate columns so units stay stationary.
+Normal measurement names, numbers, and units share a base size of 75% of the
+configured font size (20 px at the 26 px default). All normal rows across all four
+drives use one fitted size, constrained by the smallest visible measurement row.
+The three-column layout reserves space for the longest measurement names, signed
+scientific numeric formats and INVALID, and up to three unit characters. Sizing
+uses the definitions for both status pages and all selectable units, so changing values or units
+does not independently resize rows. Enlarged values and chart annotations retain
+their intentionally different sizing. Saved font settings are unchanged.
+
+Unit labels are limited to three characters; velocity defaults to rps, replacing
+rev/s. Clicking a velocity unit switches all four drives between rps and rpm
+(1 rps = 60 rpm), including focused views and graphs, without closing those views.
+The panel-wide selection is saved as `velocityUnit`, defaults to rps for layouts
+without a saved choice, and is also editable in Measurements settings.
+Position units cycle rev -> rad -> deg -> rev with 1 rev = 2*pi rad = 360 deg.
+Angles retain accumulated turns rather than wrapping. The saved `positionUnit`
+defaults to rev. Temperature units toggle Celsius/Fahrenheit for both FET and motor
+on all four drives; Fahrenheit is Celsius*1.8 + 32, with the same one-decimal,
+four-digit formatting as Celsius. Saved `temperatureUnit` defaults to Celsius.
+Position and temperature choices are also editable in Measurements settings and
+clickable in normal, focused, and graph views without closing those views.
+Graph units use the same #78d1d6 cyan-blue as panel section labels.
+Conversion is display-only: smoothing and graph recording retain raw rev, rps,
+and Celsius, while readouts, graph samples and bounds are converted at render time.
+Graph geometry applies the Fahrenheit offset before calculating ranges and paths.
+Missing/invalid telemetry
+remains missing/invalid; conversion overflow is INVALID and is not plotted.
+Graph live values and enlarged values use the same precision and numeric font;
+velocity, position, and temperature graph bounds follow their selected precision while other graph
+axis bounds retain compact formatting. Values retain at most four numeric
+digits, excluding decimal points and units. Scientific notation is used when
+fixed-point display would exceed that limit or round a nonzero fixed-decimal
+measurement (other than velocity) to zero.
+Position is in rev, raw velocity in rev/s (displayed as rps or rpm), torque in Nm, current in A, bus
 voltage in V, and temperatures in degrees C, as specified by
 the [ODrive CAN protocol](https://docs.odriverobotics.com/v/latest/manual/can-protocol.html#messages).
 Missing fields show `--`, invalid fields show `INVALID`, and malformed messages show
@@ -396,19 +528,15 @@ warnings first, neutral rows next, and yellow cautions last. The graph's LIVE va
 uses the saved `#00ff00` green swatch. Keep `#ff00ff` (magenta) and `#00ffff` (cyan)
 as future reference swatches; these colors are not assigned to ODRIVE faults.
 
-ODRIVE fault rows are latched per drive in the panel session, including cleared
-ODrive errors and reported last-disarm reasons. Each received status in a render
-batch is inspected before the latest status is displayed, so intermediate observed
-faults can be retained. Click the error box (or focus it and press Enter or Space) to clear
-its history; any ODrive faults still active remain displayed and continue to
-regenerate. Clearing acknowledges the last observed disarm without clearing the
-drive's errors. An unchanged disarm mask stays acknowledged; a later changed mask
-is captured. Identical repeated disarms without an intervening mask change cannot be
-distinguished. This does not infer a disarm from an idle transition, and cannot
-capture transient faults omitted by the robot's ROS/CAN publishing.
-Index status rows are live rather than latched: MISSING INDEX disappears
-when the index is found or checking is disabled, and status-query errors clear when
-their reported state changes. NO DATA status rows also remain live and are not latched.
+Reported last-disarm reasons and their historical detail are retained per drive in
+the panel session. Other fault rows, including active ODrive errors, status errors,
+and index errors, are live and disappear when no longer reported. Click the error
+box (or focus it and press Enter or Space) to clear historical disarm records; any
+currently reported errors remain visible. An unchanged disarm mask stays
+acknowledged; a later changed mask is captured. Identical repeated disarms without
+an intervening mask change cannot be distinguished. This does not infer a disarm
+from an idle transition, and cannot capture transient faults omitted by the robot's
+ROS/CAN publishing. NO DATA status rows are live as well.
 Error history resets when that drive's topic/source or manual-mode configuration
 changes. This is panel-session state, not saved in the panel layout.
 
@@ -530,17 +658,24 @@ request was published, not that saving succeeded. Verify the drive independently
 Manual developer mode disables publishing as well as service calls. The CAN behavior
 is documented in the [ODrive protocol](https://docs.odriverobotics.com/v/0.6.12/manual/can-protocol.html#reboot).
 
-Index monitoring is enabled by default for each drive and can be disabled per drive
-under Index Monitoring. It polls
-`axis0.pos_vel_mapper.n_index_events` through `<prefix>/access_value`; a zero count
-displays **MISSING INDEX** in the compact, color-coded error list until the count
-becomes positive. Fault rows are left-aligned and sized to their text rather than
-stretching to fill the card.
-Polling waits until the preceding request settles and then waits at least one second
-before the next read. The last result stays visible while polling; a failed read or
+Index monitoring is disabled by default for each drive and can be enabled per drive
+under Index Monitoring. Each polling cycle reads `config.use_index_gpio` for both
+`axis0.commutation_mapper` and `axis0.pos_vel_mapper` through
+`<prefix>/access_value`, then reads `n_index_events` only for configured index
+mappers. Any configured mapper with a zero count displays **MISSING INDEX** until
+all configured mappers have positive counts. An unused load-position mapper does
+not hold the warning after passive commutation index search succeeds.
+If neither mapper has an index GPIO configured, no missing-index warning is shown;
+the status tooltip explicitly reports that configuration rather than claiming a
+physical index was found. Fault rows remain left-aligned and content-sized.
+Polling waits until the preceding cycle settles and then waits at least one second
+before the next cycle. The last result stays visible while polling; a failed read or
 ten seconds without a successful response shows INDEX STATUS UNAVAILABLE until a
 successful read. The four bundled Pro 4.4.58 maps (0.6.11 through 0.6.12-1)
 do not expose `axis0.encoder.index_found`; the event counter is the available proxy.
+[`use_index_gpio`](https://docs.odriverobotics.com/v/0.6.12/fibre_types/com_odriverobotics_ODrive.html#ODrive.Mapper.Config.use_index_gpio)
+takes effect on reboot; reported configuration can differ from applied behavior
+until rebooted. Verify the configured GPIOs and firmware map against each drive.
 ODrive documents that this counter also increments on `set_abs_pos()` calls, so a
 positive count is not proof that the physical index was detected if the robot uses
 that operation. The user accepted this caveat. Manual mode simulates index-found
@@ -574,7 +709,7 @@ npx tsc --noEmit
 ```
 
 `npm run lint:fix` applies automatic edits; use it only when intended. The focused
-ODrive tests can be run with `node --test tests\odriveErrors.test.cjs tests\odriveIndex.test.cjs tests\odriveTopics.test.cjs tests\odriveService.test.cjs tests\odriveFirmware.test.cjs tests\odriveNumber.test.cjs tests\odriveGraph.test.cjs tests\odriveSimulation.test.cjs`
+ODrive tests can be run with `node --test tests\odriveErrors.test.cjs tests\odriveIndex.test.cjs tests\odriveTopics.test.cjs tests\odriveService.test.cjs tests\odriveFirmware.test.cjs tests\odriveNumber.test.cjs tests\odriveGraph.test.cjs tests\odriveMeasurements.test.cjs tests\odriveSimulation.test.cjs`
 (Node 24, or another version with built-in TypeScript stripping). No automated panel
 test suite is configured in `package.json`. For meaningful UI changes, also
 open Foxglove and test the affected panels, resizing, settings, and developer modes;
@@ -662,6 +797,14 @@ handoff evidence; gaps are intentionally not invented.
 | 0.0.74       | Replaced the disarm-detail button with an automatic yellow SUBERROR line; packaged, installed, and reported a Foxglove refresh.                                                          |
 | 0.0.75       | Abbreviated SUBERROR text while retaining full descriptions; packaged, installed, and reported a Foxglove refresh.                                                                       |
 | 0.0.76       | Added per-drive index monitoring using the ODrive Pro index-event counter and a manual-mode simulator; packaged, installed, and reported a Foxglove refresh.                             |
+| 0.0.92       | Made non-disarm faults transient and smoothed ODRIVE telemetry with a 300 ms moving average; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.93       | Automatically selected configured index mappers to track passive commutation index search; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.94       | Reviewed ODRIVE render completion, smoothing performance, endpoint rendering, numeric accessibility, and fault API cleanup; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.95       | Defaulted per-drive index monitoring to off while preserving saved settings; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.96       | Stabilized measurement precision, numeric font, and unit positions; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.97       | Increased normal measurement numeric font size while retaining shrink-to-fit and compact labels/units; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.99       | Unified measurement sizing, limited units to three characters, and added saved rps/rpm switching with velocity-specific rounding; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.100      | Matched graph-unit label blue and added saved Celsius/Fahrenheit and rev/rad/deg selections with converted graphs; packaged, installed, and reported a Foxglove refresh. |
 | 0.0.91       | Stabilized index polling and captured observed transient faults and historical disarms; packaged, installed, and reported a Foxglove refresh. |
 | 0.0.90       | Refined graph live value, units and pause colors; animated signed telemetry without automatic fault cycling; packaged, installed, and reported a Foxglove refresh. |
 | 0.0.89       | Centered graph titles, right-aligned pause, added a linear zero baseline and a live value; packaged, installed, and reported a Foxglove refresh. |

@@ -15,7 +15,9 @@
   value expands it within its quadrant; clicking the enlarged value restores it.
   Clicking a measurement name instead opens a ten-second, auto-ranging quick graph.
   Its y-axis includes zero; its green LIVE value shows the latest status, even while
-  graph recording is paused. Units appear in blue below the graph.
+  graph recording is paused. Units use the panel's cyan-blue label color below the graph.
+  Numeric telemetry remains accessible without continuously announcing each value
+  update; discrete status and operation feedback retain their live announcements.
   Click the focused measurement title to sync that page and graph or zoom across all
   four quadrants; click the graph to return to the normal readout. PAUSE freezes
   and stops recording all graphs in the panel until RESUME; live status continues updating.
@@ -23,14 +25,30 @@
   over on a seek or topic change;
   playback pauses can still trigger the three-second NO DATA timeout. Use Foxglove's
   plot panel for longer histories. NO DATA grays the drive title block. Numeric values are rounded to at
-  most four digits, excluding decimal points and units. For an
+  most four digits, excluding decimal points and units, with scientific fallback.
+  Measurements retain two decimal places (one for temperatures and power);
+  velocity in rpm and position in deg use rounded integers, with scientific notation only above the
+  four-digit limit. Velocity in rps rounds tiny readings to 0.00 at two decimals.
+  Monospace numbers and separate unit columns reduce shifting as values change.
+  All normal measurement names, values, and units use one shared fitted font size
+  across all four drives, reserving room for the longest names and numeric formats.
+  Font fitting responds to layout changes, not changing measurement values.
+  Unit labels are limited to three characters. Click any velocity unit to toggle
+  all drives between rps and rpm (1 rps = 60 rpm). Position units cycle through
+  rev, rad, and deg (1 rev = 2*pi rad = 360 deg); rev/rad use two decimals.
+  Temperature units toggle between Celsius and Fahrenheit for both FET and motor
+  temperatures on all drives, with one decimal in either unit.
+  Choices are saved and also available under Measurements in panel settings.
+  Focused values, graph history, live values, and graph bounds use the selected
+  units; recorded telemetry stays in rev, rps, and Celsius.
+  Labels retain the selected font. Measurement readouts and quick graphs use a
+  300 ms moving average. For an
   active MISSING ESTIMATE error or a reported MISSING ESTIMATE disarm, a yellow
   detail line displays the historical last-disarm detail when available; hover for
   the full description. It may not explain the current error.
   Fault rows use a left-aligned, tightly stacked ECAM-like style without ERROR or
-  SUBERROR prefixes. ODrive faults remain latched per drive until the error box is
-  clicked; faults still active after clearing remain displayed. Reported last
-  disarms are labeled separately and acknowledged by clearing; identical repeated
+  SUBERROR prefixes. Non-disarm faults clear automatically when no longer present.
+  Reported last disarms are labeled separately and acknowledged by clearing; identical repeated
   reasons cannot always be distinguished. The panel cannot capture errors that never
   reach its topic. Index status updates live and clears automatically when found or
   disabled; stale or failed reads show INDEX STATUS UNAVAILABLE.
@@ -43,9 +61,17 @@
   immediately.
   Developer animation varies signed telemetry without automatically cycling faults;
   the manual fault-test settings remain available.
-  Index monitoring is configurable per drive; a zero ODrive index-event counter
-  displays MISSING INDEX as an amber caution. The counter also increments on
-  `set_abs_pos()`, so verify that behavior against the robot configuration.
+  Index monitoring is off by default, preserves saved choices, and can be enabled
+  per drive. When enabled, it automatically checks the
+  commutation and load-position mappers whose `config.use_index_gpio` is enabled.
+  A zero index-event counter on any configured mapper displays MISSING INDEX as an
+  amber caution; an unused mapper does not block clearing. If neither mapper has
+  an index GPIO configured, no missing-index warning is shown. Configuration and
+  counters are rechecked at least one second after each completed polling cycle.
+  Apply index GPIO configuration changes with a reboot before relying on this
+  indication; the reported configuration may not yet reflect active behavior.
+  Counters also increment on `set_abs_pos()`, so they remain a proxy rather than
+  proof of a physical pulse; verify that behavior against the robot configuration.
   Each drive's last reported base firmware version appears beside the
   page title; configuration maps remain manually selected. Controls request named
   axis states, search and edit firmware-specific ODrive Pro configuration endpoints,
@@ -75,7 +101,7 @@ Validate changes with:
 ```powershell
 npm run lint
 npx tsc --noEmit
-node --test tests\odriveErrors.test.cjs tests\odriveIndex.test.cjs tests\odriveTopics.test.cjs tests\odriveService.test.cjs tests\odriveFirmware.test.cjs tests\odriveNumber.test.cjs tests\odriveGraph.test.cjs tests\odriveSimulation.test.cjs
+node --test tests\odriveErrors.test.cjs tests\odriveIndex.test.cjs tests\odriveTopics.test.cjs tests\odriveService.test.cjs tests\odriveFirmware.test.cjs tests\odriveNumber.test.cjs tests\odriveGraph.test.cjs tests\odriveMeasurements.test.cjs tests\odriveSimulation.test.cjs
 ```
 
 The focused tests require Node with built-in TypeScript stripping, such as Node 24.
