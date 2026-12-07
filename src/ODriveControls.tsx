@@ -4,6 +4,7 @@ import { CSSProperties, ReactElement, useEffect, useMemo, useRef, useState } fro
 import { AxisStateSelect } from "./AxisStateSelect";
 import { endpointGroup, filterEndpointChoices } from "./odriveEndpointSearch";
 import { configEndpoints, firmwareVersions, proHardware } from "./odriveFirmware";
+import { panelFeedbackFontSize } from "./odriveNumber";
 import {
   axisStateOptions,
   executeConfigurationWrites,
@@ -136,7 +137,7 @@ export function ODriveControls(props: Props): ReactElement {
     borderRadius: "2px",
     font: "inherit",
   };
-  const fontSize = Math.max(11, Math.min(16, props.fontSize * 0.55));
+  const fontSize = panelFeedbackFontSize(props.fontSize);
   const sectionStyle: CSSProperties = {
     display: "grid",
     gap: "4px",

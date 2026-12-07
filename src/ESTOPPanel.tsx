@@ -2,6 +2,8 @@ import { PanelExtensionContext, SettingsTreeAction } from "@foxglove/extension";
 import { ReactElement, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { useBundledFont } from "./bundledFonts";
+
 type EnableKey = "masterEnable" | "steerEnable" | "driveEnable";
 type AxisKey = "roll1" | "roll2" | "pitch1" | "pitch2";
 type TopicKey = EnableKey | AxisKey;
@@ -11,7 +13,6 @@ type PanelConfig = TopicConfig & {
   masterLabel: string;
   steerLabel: string;
   driveLabel: string;
-  useNasalization: boolean;
   fontSize: number;
   manualMode: boolean;
   manualMasterEnable: boolean;
@@ -74,7 +75,6 @@ const manualAxisKeys: Record<AxisKey, ManualAxisKey> = {
   pitch2: "manualPitch2",
 };
 const booleanConfigKeys = [
-  "useNasalization",
   "manualMode",
   "manualMasterEnable",
   "manualSteerEnable",
@@ -353,7 +353,6 @@ function ESTOPPanel({ context }: { context: PanelExtensionContext }): ReactEleme
           : (initialState.masterLabel ?? stateLabels.masterEnable),
       steerLabel: initialState.steerLabel ?? stateLabels.steerEnable,
       driveLabel: initialState.driveLabel ?? stateLabels.driveEnable,
-      useNasalization: initialState.useNasalization ?? true,
       fontSize: initialState.fontSize ?? 26,
       manualMode: initialState.manualMode ?? false,
       manualMasterEnable: initialState.manualMasterEnable ?? false,
@@ -467,12 +466,6 @@ function ESTOPPanel({ context }: { context: PanelExtensionContext }): ReactEleme
         appearance: {
           label: "Appearance",
           fields: {
-            useNasalization: {
-              label: "Use Nasalization Font",
-              input: "boolean",
-              value: config.useNasalization,
-              help: "Uses the Nasalization font when installed; otherwise falls back to monospace.",
-            },
             fontSize: {
               label: "Panel Font Size",
               input: "number",
@@ -622,9 +615,7 @@ function ESTOPPanel({ context }: { context: PanelExtensionContext }): ReactEleme
     context.watch("currentFrame");
   }, [config, context]);
 
-  const panelFontFamily = config.useNasalization
-    ? '"Nasalization", "Cascadia Code", "IBM Plex Mono", monospace'
-    : '"Cascadia Code", "IBM Plex Mono", monospace';
+  const panelFontFamily = useBundledFont(context.panelElement.ownerDocument, "label");
 
   const renderEnableBox = (key: EnableKey): ReactElement => {
     const status = config.manualMode ? config[manualEnableKeys[key]] : enableStatuses[key];

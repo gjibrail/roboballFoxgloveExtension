@@ -1,10 +1,262 @@
 # RAD RoboBall Extension: project handoff
 
-Last updated: 2026-12-03. This document is a handoff, not a substitute for checking
+Last updated: 2026-12-07. This document is a handoff, not a substitute for checking
 the current source, `package.json`, and Foxglove layout. Update it when behavior,
 assumptions, the build process, or project status changes.
 
 ## End-of-session status
+
+Both user-authorized Nasalization fonts are bundled and loaded automatically:
+Nasalization for panel text, MonoNumeric for ODRIVE and BATTERY numeric values
+and BMS event times. Font-selection options have been removed from all panels;
+old saved font choices are ignored while other saved settings, including font size,
+remain in effect. Font loading failures are logged and fall back to monospace.
+Both OTF files in `assets/fonts` are inlined by the webpack configuration. The
+local BMS protocol reference is in `docs/reference`.
+
+Version 0.0.115 organizes the font assets and local BMS reference into those
+folders without changing panel behavior. Lint, TypeScript, and nine focused
+font and measurement tests passed. The archive, installed, and workspace bundles
+match and contain both exact relocated font assets; their SHA-256 is
+`4368564bea4fbd12ae9ea492c9385aad722bb8e47ed630eb959abe9bc3363d86`.
+The previous workspace archive was retained. Packaging and installation skipped
+the automatic Foxglove refresh to protect the potentially unsaved layout; save
+and refresh to load the new version. Native Foxglove rendering was not checked.
+
+Version 0.0.114 passed lint, TypeScript, and 38 focused tests. Local Chromium
+checks covered all four panels, both BMS time locations, saved font size, and
+long timestamps at three panel sizes. The archive, installed, and workspace
+bundles match and contain both exact source font byte sequences. Their SHA-256 is
+`e6293aee12ed025d08916a0f74bd76a2ea501a7ce2ae7a7fe349037eeefbc128`.
+Packaging and installation skipped the automatic Foxglove refresh because the
+layout had unsaved changes; save and refresh to load the new version. Native
+Foxglove rendering has not been verified. Older local archives were retained.
+
+Version 0.0.113 bundled the user-authorized Nasalization MonoNumeric font, loaded
+into each panel document when its saved numeric-font option is enabled. It uses
+an extension-specific font family, independent of OS font installation, and
+switches to the bundled font only after loading so fitted values are remeasured.
+Loading errors are logged and retain the prior fallback. The original Nasalization
+label font is not bundled. The font asset is `Nasalization MonoNumeric.otf` at the
+repository root; the webpack configuration inlines it into the extension bundle.
+Version 0.0.113 passed lint, TypeScript, and 38 focused tests. A local Chromium
+test loaded the actual bundled font and rendered both panels with the private font
+family; its digits measured equally and differed from the system fallback.
+The installed/archive/workspace bundle hashes match:
+`07920BB09C93C24FF6FBDC175844E923FEEE91F4BA4A8BB8D18DD68FFAC6CA39`.
+Packaging and installation were run without the automatic window-focus refresh;
+Foxglove had unsaved layout changes, so the user must refresh after saving them.
+The older local 0.0.112 archive was retained. Native Foxglove rendering of the
+bundled font remains unverified.
+
+Version 0.0.112 added the opt-in Appearance setting, Use Nasalization MonoNumeric
+for Values, independent of the existing label-font choice and off for saved layouts
+without the setting. The locally installed font has monospaced digits and retains
+the original proportional letters. It is selected for ODRIVE normal/enlarged
+readouts and graph numbers, and BATTERY cell voltages, live/enlarged values, and
+statistics. The original numeric or cell-voltage font remains the CSS fallback
+when the font is unavailable; labels, units, and writable settings are unchanged.
+The font is installed separately rather than embedded in the extension.
+Version 0.0.112 passed lint, TypeScript, and 36 focused battery/ODRIVE tests;
+Windows registers the installed font and its file hash matches the workspace font.
+Packaging installed 0.0.112 and reported refreshing Foxglove. Archive, installed,
+and workspace bundle SHA256 match:
+`A9FCDF4B120E3F603659FEDAD49CA01F08E6E94960580D3016E615DD5CD0D4BC`.
+The user confirmed the font works after fully quitting and restarting Foxglove;
+refreshing the window after installing the font was insufficient. Native panel
+layout verification beyond that confirmation remains outstanding.
+
+Version 0.0.111 restores the all-caps BATTERY MANAGEMENT banner, abbreviates
+long Cell/System setting labels without changing register metadata, and aligns
+service feedback to the page title's 4 px inner inset. Full setting names remain
+available on hover, in accessible input names, and in upload review.
+Lint, TypeScript, 35 BMS regressions, and 50 mocked browser checks passed across
+18 page/size/font profiles. All 15 setting labels retained the default 15.6 px
+font without clipping at tested widths 300/504/1000, with either font choice;
+feedback and page titles both began at x=12 px. `npm run package` installed
+0.0.111 and reported refreshing the Foxglove window. Installed/archive versions
+and archive/installed/workspace bundle hashes match:
+`9AB86606EBFFCB971536FDB5501A46B97AA70251758A5C32ECC2E6907FA5726C`.
+Native Foxglove/live-hardware verification remains outstanding. No subagents
+were used.
+
+Version 0.0.110 renames the live page to BMS Telemetry without changing saved
+page IDs. BATTERY titles/actions and short displayed state/event labels use
+Title Case; service progress/result feedback stays ALL CAPS. READ FAILED is
+#ffbf00, matching ODRIVE's missing-index caution text. Raw protocol values,
+saved choices, measurement units, and detailed error text are unchanged.
+Lint, TypeScript, 35 BMS regressions, and 66 mocked browser assertions passed,
+including 18 page/size/font profiles and explicit feedback-color/casing checks.
+`npm run package` installed 0.0.110 and reported refreshing the Foxglove window.
+Installed/archive versions match, and archive/installed/workspace bundle SHA256 is
+`9BFF1DCA9C29A80CD155D6399419F1972085AF3FC3CA2C6707DF47F63B04D4ED`.
+Native Foxglove/live-hardware verification remains outstanding. No subagents
+were used.
+
+Version 0.0.109 fixes the remaining ODRIVE measurement-size discrepancy by
+fitting each normal field independently, as selected by the user. Long labels
+no longer reduce every numeric value. At default settings, all 24 ODRIVE numbers
+and BATTERY status numbers measured 15.6 px at 504x520. Constrained fields can
+still shrink. BATTERY now has a permanent BATTERY MANAGEMENT carousel, a matching
+page/firmware title bar, and service feedback directly above page content.
+Firmware reads use protocol registers 501 (public low byte) and 502 (internal);
+failure, pending, and developer states are explicit. Startup has 233 reads.
+The developer simulator includes both words and makes no external ROS calls.
+Lint, TypeScript, and 50 targeted regressions passed. Mocked browser validation
+covered 18 fitting profiles, nine page/size layouts, and initial firmware,
+error/recovery, retarget, restart, navigation, and developer-mode behavior.
+Both mocked panel layouts were visually inspected. `npm run package` created
+and installed 0.0.109 and reported refreshing the Foxglove window. Installed and
+archived manifests match; archive/installed/workspace bundle SHA256 is
+`4D44D0B8EC6A3848F6E0D7F25F4C16B9F914D0CEEBADEEE115A78B74E660F929`.
+Native Foxglove and live-hardware verification remain outstanding. No subagents
+were used.
+
+Version 0.0.108 harmonizes normal ODRIVE/BATTERY measurement rows as requested:
+BATTERY's existing 60% base size with a 12 px base minimum, and ODRIVE's muted
+gray-cyan labels/units with white numbers. The shared target is 15.6 px at the
+26 px default before fitting. BATTERY statistics use the same palette; ODRIVE
+retains its uniform fitting across all four drives. Saved choices, semantic
+state/fault colors, cyan headings, enlarged sizing, and graph sizing are preserved.
+Lint, TypeScript, and 48 focused regression tests passed, including a rendered
+ODRIVE default-size assertion. Mocked browser validation covered 48 sizing/palette
+profiles across three panel sizes, both font choices, multiple configured sizes,
+both ODRIVE status pages, and BATTERY live/statistics rows. Interaction checks
+confirmed fault colors, expansion/restoration, graph opening/closing and unit
+switching, and zero ROS calls in developer mode. Both mocked panels were visually
+inspected. `npm run package` created/installed 0.0.108 and reported refreshing
+Foxglove. The installed manifest and archive/installed/workspace bundle hashes match:
+`6FC78697B5BEBC877CFE9FB749C7F3105EDB199B27B0A66415FDEB6D44253812`.
+Native Foxglove and live-hardware verification remain outstanding. No subagents were used.
+
+Version 0.0.107 refines BATTERY state colors: idle blue, charging lighter
+cyan-blue, regeneration magenta, and white title/arrow text while discharging.
+Fully charged stays green and faults stay red. Current-scale labels round to
+whole amperes without changing the scale or detailed two-decimal current.
+Service indicators show only a few words, with full details retained on hover;
+read requests have no cancel x, while upload/command cancellation is retained.
+Disconnected external temperature sensors show N/A, including enlarged readouts.
+Lint, TypeScript, all 33 battery regression tests, and 48 mocked browser checks
+passed. Checks included all six state palettes, integer rounding edge cases,
+normal/enlarged sensor disconnection, section-read and upload progress, explicit
+errors with hover details, and all nine page/size layouts. A mocked screenshot
+was inspected. `npm run package` created/installed 0.0.107 and reported refreshing
+Foxglove. The installed manifest and archive/installed/workspace bundle hashes match:
+`3DCC5E24F03470C85EDA2D755FEB079178A82CC1A34F9442B159E14FC892E3E7`.
+Native Foxglove and live-BMS verification remain outstanding. No subagents were used.
+
+Version 0.0.106 adds independent click-to-enlarge numeric readouts within the
+two live-data cards, with click/Escape restoration, keyboard support, live
+updates, and temperature-unit switching. Voltage/current use two decimals,
+temperatures one, and SOC remains integer percent. Word outputs align with the
+numeric column, the current-zero marker is centered and 3 px wide, and empty
+footer space is removed from all pages without hiding operation errors.
+Lint, TypeScript, and all 33 battery regression tests passed. Mocked browser
+checks covered all eight expandable metrics at three sizes, focus restoration,
+live updates, invalid/disconnected values, zero display-triggered ROS calls,
+numeric-column alignment, and normal bottom padding on all nine page/size
+combinations (1000x720, 504x520, 300x300). Extreme statistics remained uniform
+and unclipped across 18 size/font profiles. Mocked screenshots were inspected.
+`npm run package` created/installed 0.0.106 and reported refreshing Foxglove.
+The installed manifest and archive/installed/workspace bundle hashes match:
+`E53ACD403844799071305A3559B47208FCA4922CEBD38A03B6A2A36578A1F2D3`.
+Native Foxglove and live-BMS verification remain outstanding. No subagents were
+used for this refinement.
+
+Version 0.0.105 rounds live SOC to integer percent, colors the banner/current-state
+text from the current BMS state, adds Celsius degree symbols to writable
+temperature settings, and adds bottom padding to both settings headings.
+Statistics use abbreviated labels/reset causes and one measured font size for
+all labels, values, and units; full field names and reset causes remain available
+in accessible labels/tooltips. Pack voltage keeps its anchored two-decimal format.
+Lint, TypeScript, 33 focused regression tests, and 66 mocked browser checks passed.
+The browser checks include 36 uniform/unclipped statistics typography profiles:
+three panel sizes, two font choices, three configured font sizes, and normal/
+extreme register values, including Fahrenheit. All three pages were contained
+at 1000x720, 504x520, and 300x300. Mocked screenshots were inspected.
+`npm run package` created/installed 0.0.105 and reported refreshing Foxglove.
+The installed manifest and archive/installed/workspace bundle hashes match:
+`666EE37A74712D570F080E8BC514EB5AC090F92A7490718AA82B33F3DF9D81D4`.
+Native Foxglove and live-BMS verification remain outstanding. No subagents were
+used for this refinement.
+
+Version 0.0.104 applies BATTERY testing feedback: yellow discharge/blue charge,
+right-aligned text states in the selected panel font, anchored two-decimal SOC
+and pack voltage, saved clickable Celsius/Fahrenheit indications with degree
+symbols, full-width upload/restart actions, independent refresh icons for all
+four groups, and equal stable events/statistics cards with fitted clear buttons.
+All pages load on initialization; a failed initial load can reload once on the
+first observed BMS connection. Transient safe reads retry once; writes and
+commands never retry. No driver timeout was changed.
+Lint, TypeScript, 33 focused tests, and 46 mocked browser checks passed, including
+all three pages at 1000x720, 504x520, and 300x300. Checks measured decimal positions,
+section-only service addresses, complete startup loading through navigation,
+and unchanged card/button dimensions when populated events become empty.
+`npm run package` created/installed 0.0.104 and reported refreshing Foxglove.
+The installed manifest and archive/installed/workspace bundle hashes match:
+`42B8EB967E9848860A1C40A556B767C61D8B128C5B955175AF9EC49068897B1D`.
+Mocked screenshots were inspected; native Foxglove and live-CAN/BMS behavior
+remain unverified.
+
+Delegation/cost breakdown for 0.0.104: the parent handled UI, integration,
+documentation, browser validation, and packaging; one bounded worker handled
+transport/runtime changes and focused tests concurrently. This overlapped two
+substantial implementation tracks instead of serializing them. Only one extra
+agent context was used (not the allowed maximum of three), with retained-context
+follow-ups instead of additional agents or a duplicate implementation review.
+No new dependencies were installed. Actual token, credit, and billing figures
+are not exposed by this runtime, so exact added cost or net token savings cannot
+be quantified; the justification is parallel implementation with bounded
+context overhead, not a claimed monetary saving.
+
+Version 0.0.103 follows the user's `bms.txt`: three arrow-only BATTERY pages,
+LIVE DATA, SETTINGS, and EVENTS & STATISTICS. Raw access, the page dropdown,
+profile/unlock/review controls, extra ribbons, and recency labels are removed.
+Upload and clear operations have one popup; restart sends directly without a
+warning, as explicitly requested for this robot. Current-bar scale defaults to
+the actual charge/discharge cutoffs, with optional display overrides.
+All 15 requested settings are editable, including current settings, Manual SOC,
+and reserved-byte-preserving Automatic Recovery. Events are stored-register
+snapshots with BMS-time timestamps, not the cached ROS latest-event message.
+Lint, TypeScript, 27 focused tests, 32 mocked browser checks, and nine contained
+page/size checks passed at 1000x720, 504x520, and 300x300. Mocked screenshots were
+inspected; native Foxglove/font and live-BMS checks remain unverified.
+`npm run package` created/installed 0.0.103, removed the older matching
+archive/install, and reported refreshing Foxglove. The installed manifest is
+0.0.103; archive/installed/workspace bundle SHA256 hashes match:
+`73382BDE520FD118E825B8017E72A4190A8598249FB4465ACFA4BC87F32CF360`.
+No subagents were used.
+
+Version 0.0.102 added five Battery Insider-style BATTERY workflow pages:
+CELL STATUS, OVERVIEW, SETTINGS, EVENTS & STATS, and TOOLS. Named configuration,
+staged multi-setting review/apply, independent readback, balancing/temperatures,
+historical statistics/events, and guarded clear/reset use existing ROS interfaces
+only. Live write permission required fresh identity reads, explicit operator
+confirmation of physical model/firmware compatibility, and a transient unlock.
+This is not automatic device certification or complete Battery Insider parity.
+Lint, TypeScript, 22 focused tests, 34 isolated headless Edge workflow checks, and
+15 contained page/size checks passed. The tested sizes were 1000x720, 504x520, and
+300x300. `npm run package` created/installed 0.0.102, removed the older matching
+archive/install, and reported refreshing Foxglove. Installed manifest and
+archive/installed/workspace bundle SHA256 hashes match.
+No native Foxglove visual, installed Nasalization-font, or live-BMS verification
+has been performed. No subagents were used.
+
+Version 0.0.101 added BATTERY page navigation and a BMS CONTROLS foundation with
+strict raw register reads and a guarded developer-only write/readback workflow.
+Live named settings and writes remained disabled pending verified device/firmware
+register metadata and deployed-driver/live bridge checks. The robot interface is
+user-confirmed `can1`; the deprecated testing interface was `can0`. Relevant
+TinyBMS operations guidance and the RoboBall garrett source are consolidated
+below; the standalone operations file was removed after transfer.
+Lint, TypeScript, and nine focused battery-service tests passed. Isolated headless
+Edge checks verified saved settings, navigation with hidden ribbons, exact raw
+read requests, simulated write confirmation/readback and zero live calls,
+in-flight locking across page switches, stale completion, unsupported-service
+feedback, and contained controls at 1000x720, 504x520, and 300x300.
+Packaging installed 0.0.101 and reported refreshing Foxglove; the installed bundle
+matches the workspace build. No visual Foxglove, installed Nasalization-font, or
+live-BMS check was made. No subagents were used.
 
 Version 0.0.100 aligns graph unit labels with the panel's #78d1d6 cyan-blue and
 adds saved panel-wide position (rev/rad/deg) and temperature (Celsius/Fahrenheit)
@@ -242,8 +494,8 @@ Foxglove. The changes still need a live-robot and Foxglove visual check.
    or transfer the entire source project, including this document, the lockfile,
    and `.github/copilot-instructions.md`. The project is tracked in Git on `main`.
 2. Install Node.js/npm and Foxglove Studio. From the project root, run `npm ci` to
-   install the locked dependencies. Nasalization is optional and must be installed
-   on the machine to use that font; otherwise the panels fall back to monospace.
+   install the locked dependencies. Both Nasalization font files must be present
+   in `assets/fonts` for the build; the extension bundles them.
 3. Open the project in VS Code. In a new Copilot chat, ask it to read this file and
    inspect the current code. The repository instructions file supplies stable project
    guidance; it does not restore the full chat transcript.
@@ -259,12 +511,12 @@ The existing `.gitignore` excludes dependencies, build output, and `.foxe` archi
 ## Project and design
 
 - Package `rad_ball`, display name **RAD RoboBall Extension**, publisher
-  **Robotics Automation and Design Lab**. At this handoff, `package.json` is 0.0.75;
-  the last confirmed local install was 0.0.75. Verify both on each machine.
+  **Robotics Automation and Design Lab**. At this handoff, `package.json` and the
+  last confirmed local install are 0.0.115. Verify both on each machine.
 - `src/index.ts` registers `ESTOP`, `CONTROLLER`, `BATTERY`, and `ODRIVE`.
 - Panels use React, TypeScript, and the Foxglove extension SDK. The visual language
   uses a dark background, 8 px outer padding and gaps, 4 px card padding, text that
-  shrinks to fit, configurable font size, and optional Nasalization. Manual developer
+  shrinks to fit, configurable font size, and bundled Nasalization. Manual developer
   settings let users test panel states without live ROS messages. In manual mode,
   a yellow triangular ribbon overlays the panel's upper-left corner without changing
   box dimensions. It uses the battery imbalance warning color; its white DEV text
@@ -279,7 +531,7 @@ The existing `.gitignore` excludes dependencies, build output, and `.foxe` archi
 ### ESTOP
 
 Three enable indicators and four ODrive axis indicators, with configurable labels,
-topic paths, font, and developer values. Default message paths:
+topic paths, font size, and developer values. Default message paths:
 
 | Indicator           | Default path                                |
 | ------------------- | ------------------------------------------- |
@@ -334,39 +586,364 @@ publishing permissions on the actual robot before use.
 
 ### BATTERY
 
-The battery panel is a dependency-free row of 10 live vertical cell-voltage bars,
-without history. The BMS integration was based on
+Three pages follow the supplied `bms.txt`, using the same transparent chevron
+arrows as ODRIVE; there is no page dropdown or advanced/raw access.
+The carousel always says BATTERY MANAGEMENT. An ODRIVE-style 14 px title bar
+under it shows the selected page at left and BMS firmware at right. Both panels
+use the configured font-size cap for carousel titles, and 45% (rounded) for
+page/firmware titles. Service feedback follows the title bar, above page content;
+its font matches ODRIVE controls (55%, clamped to 11-16 px).
+Feedback uses the same 4 px horizontal inset as the page/firmware title bar.
+The live page is BMS Telemetry. Apart from the all-caps carousel, BATTERY headings, actions, and short
+state/empty labels use Title Case, preserving acronyms. Service progress/result
+feedback is ALL CAPS; READ FAILED uses #ffbf00, matching
+ODRIVE's missing-index caution text rather than its darker warning background.
+Detailed hover text and stored/protocol values remain unchanged; short displayed
+event/state labels are title-cased without changing parsing or saved selections.
+Long setting labels use display-only abbreviations (Chg/Dchg, OC, Bal, Imbal,
+Auto, and T). Full setting names remain in accessible input names, hover
+details, validation, and upload review; register metadata and payloads are unchanged.
+
+- **BMS Telemetry:** ten vertical cell bars, a signed horizontal pack-current bar,
+  Status (current state, last event, SOC, voltage/current), and Temperature &
+  Voltage (cell min/max, onboard and two external temperatures).
+  Click a numeric readout to enlarge it within its own Status or Temperature &
+  Voltage card. The two cards focus independently without resizing; readings
+  continue updating live. Click the enlarged value or press Escape to restore.
+  Native buttons also support Enter/Space, and focus returns to the source value.
+  Temperature units remain switchable while enlarged. Unavailable readings
+  cannot be newly enlarged; an already enlarged reading shows explicit missing,
+  invalid, or disconnected text if its source changes. Navigation resets focus.
+- **Settings:** eight Cell Settings and seven System Settings in compact rows.
+  Edits survive navigation. Each group has its own refresh control.
+  Both group headings have 8 px extra bottom padding before their listings.
+  UPLOAD TO BMS and RESTART BMS each span the full page width, at the bottom of
+  the available settings area.
+  UPLOAD TO BMS has one warning
+  popup and uploads changed fields. RESTART BMS has no warning or confirmation.
+- **Events & Statistics:** stored event IDs/timestamps and stored statistics.
+  CLEAR EVENTS and CLEAR STATISTICS each have one irreversible-action popup.
+  Each half has its own refresh control, a scrolling body, and a fixed-height
+  clear button. Card sizes do not change with their data; narrow panels stack
+  equal-height cards. The upper operation feedback appears only for active requests or
+  a result/error; no empty row or bottom footer is reserved. Idle pages end at the
+  standard 8 px outer padding (scroll to the end of small panels).
+  Service indicators use a few words (for example Reading Cell settings,
+  Writing settings, UPLOADED, or READ FAILED); full progress/result/error details
+  remain available on hover. Read operations have no cancel x; upload/command
+  cancellation behavior is unchanged.
+  Statistics use short labels (for example Max Dchg, UV Trips, and Dchg OC)
+  with full names retained in accessible labels/tooltips. Reset causes use
+  WWDG/IWDG and other compact labels, retaining the full reset cause on hover.
+  One measured font size is shared across every statistics label, value, and
+  unit; fitting accounts for the current panel width, bundled fonts, and values.
+
+Normal BATTERY and ODRIVE measurement rows share BATTERY's base size:
+60% of the saved font size, with a 12 px base minimum (15.6 px at the 26 px
+default), before shrink-to-fit. Normal labels/units use ODRIVE's muted
+gray-cyan (#a8c3c6); numeric values remain white. Cyan section headings and
+semantic state/fault colors are unchanged. This includes BATTERY statistics,
+but not writable settings, cell/current bars, enlarged readouts, or graphs.
+The existing shared number-formatting module provides the common sizing/color
+helpers; saved font sizes are preserved.
+ODRIVE now fits each normal label/value/unit independently, like BATTERY.
+A long label or unit no longer shrinks every measurement in every quadrant.
+Genuinely constrained fields can still shrink to fit; enlarged/graph sizing
+is unchanged. BATTERY statistics retain their own uniform fitted font.
+
+The current bar is zero-centered, negative for discharge and positive for charge,
+with a centered 3 px zero marker.
+Discharge is yellow; charge remains cyan-blue. Text states use the bundled
+Nasalization panel font and align to the right of the numeric value
+column, leaving the units column blank.
+The current state also drives the banner and its own text: idle blue, charging
+lighter cyan-blue, regeneration magenta, fully charged green, discharging yellow,
+and fault red. Unknown, missing, or invalid states are neutral gray;
+the latest historical event does not set the
+banner. The yellow banner uses white title/arrow text.
+Live SOC is rounded to an integer percent; the Manual SOC setting retains its
+protocol precision. Voltage/current readouts use two decimal places, temperature
+readouts use one, and rounded negative zero is suppressed. Normal/enlarged
+readouts share the same formatting; stored current/temperature indications use
+the same precision. Current-scale endpoint labels round to whole amperes
+without changing the scale calculation or detailed current readout.
+Numeric values remain right-aligned and monospace with fixed decimal positions.
+Temperature indications include degree symbols; clicking a temperature unit
+switches all live/statistics indications between Celsius and Fahrenheit.
+The saved Appearance setting offers the same choice. Writable temperature
+settings show degree-marked Celsius units, and developer source values remain
+in Celsius. Neither is converted by the indication-unit selector.
+It initially reads cutoffs 317/318; blank display overrides use those cutoffs.
+Display overrides never write the BMS. Missing/invalid values remain explicit;
+disconnected external temperature sensors show N/A without units in both normal
+and enlarged readouts. There are no age/staleness labels. Small panels scroll content;
+the ten-cell chart can scroll horizontally below 380 px.
+Old `cells`/`overview` pages migrate to BMS Telemetry and `controls`/`tools` to Settings.
+Topics, services, font size and cell-bar thresholds are preserved; old status/imbalance
+ribbon and freshness fields are no longer used.
+
+The Revision C catalog includes 300/301 voltage endpoints, 304 charge-finished
+current, 303 balancing, 308 disbalance, 307 series count, 306 capacity, 328 Manual
+SOC, 315/316 voltage cutoffs, 317/318 current cutoffs, 319/320 temperature cutoffs,
+and 332 Automatic Recovery. Register 328 uses 0.002 %/raw. Register 332 uses only
+the low byte (1-30 s); writes merge with a fresh read to preserve its reserved byte.
+Under Temp Cutoff means the charging cutoff at 320, as confirmed by the operator.
+Current settings are now writable within the published general ranges; device-
+specific sensor limits remain unavailable through the existing service. Published
+ranges are not safe-pack recommendations or proof of firmware compatibility.
+
+Profile confirmation, unlocks and the extra review page are removed by request.
+Encoding/range validation, fresh changed-value comparison, sequential writes and
+independent readback remain. A change by another client requires refreshing rather
+than blindly overwriting its edit. Failure/mismatch/uncertainty stops remaining
+writes; no automatic retry/rollback. Readback does not prove persistence.
+Reads, uploads and commands are serialized only to prevent overlapping requests,
+not as a write-permission gate. The initial load reads the whole panel regardless
+of the visible page: cutoffs, firmware, Cell settings, remaining System settings,
+events, then statistics (233 successful calls). Navigation does not cancel that load or
+reload previously loaded pages. Section refreshes read only their own registers.
+After a failed initial load, the first observed BMS topic message schedules at
+most one full reload for that service target, including when it arrives during
+the failing load. There is no polling or automatic repeated full reload.
+The stop button cannot cancel a sent call. Target/mode changes discard old snapshots/drafts
+and stop unsent writes. Drafts and outcomes are not saved in the layout.
+
+Firmware reads use the existing serialized register service, not a new ROS API:
+the Revision C PDF section 3.5 (page 25) defines register 501's low byte as the
+public firmware release and register 502 as a uint16 internal firmware version.
+The label is `FW <public> (<internal>)`; this does not assume semantic-version
+decimal components. Upper bits of 501 contain device flags and are not version
+digits. Both words must read successfully before publishing a version.
+Unqueried/pending firmware is FW ..., failure is FW ERR with full hover detail,
+and developer mode is explicitly FW DEV using simulated words. Target/mode changes
+clear old firmware, and restart clears/rereads it. Section refreshes do not reread
+firmware. These version-register meanings are sourced, but the live driver/device
+responses remain unverified.
+
+Transient register-read failures (timeout/deadline, temporary unavailability,
+transport or CAN error/failure) receive one immediate retry after the SDK promise
+settles. Permanent/malformed failures, writes, and commands never retry.
+Independent verification reads may use the same safe-read retry.
+No frontend timeout was introduced or driver timeout changed: an extra frontend
+deadline cannot cancel the existing SDK call. Actual driver timing and CAN
+activity after a rejected SDK promise remain unverified on hardware.
+
+Stored events use 49 slots (200-297), each a 24-bit seconds timestamp plus 8-bit ID.
+Two matching register passes reject changing snapshots; this is not the atomic
+CAN 0x12 API. Timestamps display BMS time as days + HH:MM:SS, not calendar dates.
+Statistics read nonreserved 100-117 entries, including distance, recorded maxima,
+counts, packed min/max temperatures, reset/wakeup causes and last-cleared BMS time.
+The 32-bit distance/time decoder assumes the lower-address word is the low word;
+verify that ordering on the deployed hardware. Paired reads are checked for changes.
+The BMS Telemetry Last Event still comes from the ROS node cache; clearing stored events
+does not change that cache until the node reports another event.
+
+Default services remain `/tiny_bms/register_access` and `/tiny_bms/bms_commands`;
+full names stay configurable in panel settings. Unsupported service calls and
+read/write failures are explicit. Manual mode simulates all three pages and
+commands without calling ROS; response scenarios live in Developer settings.
+Simulation starts off on reload. No ROS driver or package dependencies changed.
+Dynamic limits/defaults, atomic transport, save-and-reboot, firmware flashing,
+plots and transport/node editing are not implemented.
+
+The BMS integration was based on
 [`ros_tinybms` at `cac3076077a3079ad4fe20db13b2e30212420a81`](https://github.com/tamu-edu/ros_tinybms/tree/cac3076077a3079ad4fe20db13b2e30212420a81),
 launched under `/tiny_bms/`. The repository may require access permissions.
 
 | Default topic                   | Fields used                                                                             | Previously reported rate |
 | ------------------------------- | --------------------------------------------------------------------------------------- | ------------------------ |
-| `/tiny_bms/battery_diagnostics` | `cell_voltages`                                                                         | 5 seconds                |
-| `/tiny_bms/battery_telemetry`   | `status`, `soc`, `pack_voltage`, `pack_current`; `bms_temp` is parsed but not displayed | 1 second                 |
+| `/tiny_bms/battery_diagnostics` | `cell_voltages`, `detected_cells`, `lifetime_counts`, balancing masks, recorded maxima and cached `last_event` | 5 seconds |
+| `/tiny_bms/battery_telemetry` | status/SOC, voltage/current, remaining time, cell extremes, BMS and two external temperatures | 1 second |
 
 Diagnostics contains up to 16 cell entries; the panel currently shows the first 10.
-Nonpositive or unreadable voltages display as missing. Cell numbers do not indicate
-balancing status.
+Nonpositive or unreadable voltages display as missing. Cell numbers and fault-bar
+colors do not imply balancing.
 
-The top ribbon shows status, state of charge, pack voltage, and current. The bottom
-ribbon shows voltage spread in mV and flags imbalance in amber when it exceeds the
-configured threshold. Both are optional. Manual mode provides cell inputs, scenarios,
-status and current; the discharge simulation always starts disabled on reload.
+Status and temperatures are compact readouts rather than duplicated ribbons.
+Manual mode provides cell inputs/scenarios, state, current, temperatures and event
+text; the discharge simulation always starts disabled on reload.
 
 Default LFP voltage settings are 3.00 V empty/bar bottom, 3.60 V full/bar top,
 2.50 V critical low, 3.00 V warning low, 3.62 V warning high, and 3.65 V critical
 high. The BMS configuration supplied during development (`BMS_SP.ecf`, outside the
 project) listed 3.00/3.60 V full-discharge/full-charge points and 2.50/3.65 V
-cutoffs. The 3.62 V warning is a UI choice. The allowed imbalance defaults to 15 mV,
-but the original BMS setting's units were not confirmed. These values are display
+cutoffs. The 3.62 V warning is a UI choice. The supplied Revision C map confirms
+register 308 uses 1 mV/raw; its SETTINGS value is read from the BMS, not copied from
+the obsolete display-imbalance threshold. Cell-bar values are display
 defaults, not verified safety or control limits. Confirm them against the BMS and pack
 documentation before using the panel for operational decisions.
 
-Potential follow-ups, not approved requirements: verify imbalance units and actual
-topic schemas/rates against live data; consider whether cell count should use
-`detected_cells` and whether temperature or other diagnostics should be displayed.
-The telemetry settings help still mentions temperature on the status line even though
-the ribbon no longer displays it.
+Live follow-up: verify the actual deployed submodule/service schemas, device-
+specific current limits, stored-register word ordering and physical pack values.
+Native Foxglove/font rendering and live write/reset/clear effects remain unverified.
+
+#### TinyBMS source and robot setup
+
+Additional robot context:
+[RoboBall garrett branch](https://github.com/tamu-edu/rad_lab_roboball/tree/garrett),
+inspected at `72d3811193ec095f27ea6b9ab6047b67c6433110`.
+Its [roboball4 launch](https://github.com/tamu-edu/rad_lab_roboball/blob/72d3811193ec095f27ea6b9ab6047b67c6433110/src/roboball/launch/roboball4.launch.py)
+includes the TinyBMS launch and Foxglove bridge. Its separate `/battery` topic is
+estimated from ODrive readings; it is not the TinyBMS service/diagnostics source.
+
+That branch references TinyBMS submodule
+`971f580cca148c082b6a391e51e5979e719283c0`, which GitHub could not retrieve
+during review. Accessible `tamu-edu/ros_tinybms` main resolved to the previously
+documented `cac3076077a3079ad4fe20db13b2e30212420a81`; its service definitions
+and node implementation were inspected. Resolve the deployed submodule commit
+and inspect live interfaces before relying on those contracts.
+
+The user confirmed **TinyBMS uses `can1` on the robot**; `can0` belonged to a
+deprecated ODrive USB-CAN testing environment. The checked TinyBMS launch uses
+`can1`, node ID 1, namespace `/tiny_bms`. Confirm current hardware bitrate and
+node ID before changing connection settings; 500 kbit/s and node ID 1 are the
+previously documented assumptions, not panel-enforced hardware settings.
+
+The operational guidance below was transferred from the standalone
+`TINYBMS_OPERATIONS.md`, which was removed after transfer. Its older Rev. D URL
+returned 403 and was not verified. The subsequently supplied
+[ENEPAQ protocol URL](https://enepaq.com/wp-content/uploads/2025/02/Communication-Protocols-%E2%80%93-Battery-Management-System-BMS-Tiny-BMS-Enepaq.pdf)
+also returned 403; the user's [local PDF](./docs/reference/Communication-Protocols-–-Battery-Management-System-BMS-Tiny-BMS-Enepaq.pdf)
+was inspected instead. The cover/history identify **Revision C, 2022-03-24**,
+Tiny BMS s516 30A/150A/750A, 27 pages. Settings/version registers are in sections
+3.4/3.5 (pages 24-25); diagnostics/statistics are on pages 23-24 and events on
+page 26. The hosting URL does not establish revision/date. These documented units
+and ranges still require deployed-firmware/physical-device validation. Persistence,
+save/apply, and reboot semantics have not been established.
+
+#### TinyBMS container, build, and connection checks
+
+These are Linux robot/container commands, not Windows extension-shell commands.
+On the robot workspace host:
+
+```bash
+docker ps
+ip -details -statistics link show can1
+rad attach
+# If the alias is unavailable, use ./rad.bash attach from the workspace root.
+```
+
+Historical container/workspace names were `ros_roboball_rad_x86` and
+`/home/ros/ws`; adjust them to the actual environment. Noninteractive discovery:
+
+```bash
+docker exec -w /home/ros/ws ros_roboball_rad_x86 \
+  bash -c 'source /opt/ros/humble/setup.bash && source install/setup.bash && ros2 service list'
+```
+
+Inside the container, check `can1` there too and source the overlay in every shell.
+Build after changing driver source or service definitions:
+
+```bash
+cd /home/ros/ws
+source /opt/ros/humble/setup.bash
+colcon build --packages-select ros_tinybms
+source install/setup.bash
+ip -details -statistics link show can1
+ros2 launch ros_tinybms tinybms_can.launch.py
+```
+
+Alternatively, run the node directly with an explicit namespace/interface:
+
+```bash
+ros2 run ros_tinybms tinybms_can_node --ros-args -r __ns:=/tiny_bms \
+  -p interface:=can1 -p node_id:=1
+```
+
+Run only one instance per BMS and avoid independent raw CAN requests while it is
+running: other clients can interfere with response matching. The node serializes
+its own transactions. The CAN converter communicates only while the BMS is
+active; unsolicited traffic is not required by this request/response protocol.
+For timeouts, inspect interface state, bitrate/error counters, wiring,
+termination, BMS active state, node ID, and node logs. Do not blindly change bus
+settings or retry operations with an uncertain outcome. The converter may be
+unavailable in a fault state.
+
+#### TinyBMS ROS discovery and register semantics
+
+```bash
+ros2 node list
+ros2 service list | grep -E 'bms_commands|register_access'
+ros2 topic list | grep -E 'battery_telemetry|battery_diagnostics'
+ros2 interface show ros_tinybms/srv/BmsRegisterAccess
+ros2 interface show ros_tinybms/srv/BmsCommands
+ros2 topic echo /tiny_bms/battery_telemetry --once
+ros2 topic echo /tiny_bms/battery_diagnostics --once
+```
+
+Without the namespace remap, direct runs expose root topics/services. Discovery
+does not prove the BMS responds. Telemetry polls nominally every second and
+diagnostics every five seconds; complete valid responses are required to publish.
+`last_event` is the latest event received since node startup, not a full event log
+or necessarily an active fault. Check Foxglove bridge service-call support and
+allowlisting on the actual connection; the checked robot launch does not
+explicitly configure service permissions. The installed panel SDK offers optional
+`callService(name, request)`, not a service-discovery list or a type-name argument.
+
+`ros_tinybms/srv/BmsRegisterAccess` requests one register:
+`uint16 register_address`, `bool write`, `uint16 value`. Response fields:
+`bool success`, `uint16 value`, `string message`. Reads ignore request value.
+Example raw read from the previous operations guide:
+
+```bash
+ros2 service call /tiny_bms/register_access ros_tinybms/srv/BmsRegisterAccess \
+  "{register_address: 51, write: false, value: 0}"
+```
+
+The guide identifies register 51 (`0x0033`) as balancing decision and register 0
+as cell 1 at 0.1 mV resolution (raw 32000 = 3.2 V). The supplied map confirms
+balancing-requested register 51 and active register 52; raw examples still need
+physical-device validation. Raw service
+values are unsigned 16-bit words, not automatically scaled. Signed, floating,
+and multiword values need the manual's exact interpretation; the panel does not
+perform multiword writes.
+
+The inspected driver restricts writes to configuration registers `0x012C..0x018F`
+(300..399); that range is not per-register value validation or a safety guarantee.
+Before any hardware write, verify the setting's address, allowed values, units,
+device/firmware compatibility, and intended effect, record its old value, and
+read it back afterward. An acknowledged write echoes the requested value.
+A timeout does not prove failure; inspect device state before considering retry.
+This is a non-executable template until verified decimal values replace the tokens:
+
+```text
+ros2 service call /tiny_bms/register_access ros_tinybms/srv/BmsRegisterAccess \
+  "{register_address: ADDRESS, write: true, value: RAW_VALUE}"
+```
+
+#### TinyBMS maintenance commands and CAN reference
+
+EVENTS & STATISTICS exposes clear events/statistics with one popup each; SETTINGS
+exposes restart with no warning or confirmation, per the operator's system-specific
+instructions. No identity/profile/unlock gate is used.
+`ros_tinybms/srv/BmsCommands` takes `uint8 command` and returns `success/message`.
+Selectors: 1 clear events, 2 clear statistics, 5 reset.
+
+```bash
+# Execute only when explicitly intended and safe.
+ros2 service call /tiny_bms/bms_commands ros_tinybms/srv/BmsCommands "{command: 1}"
+ros2 service call /tiny_bms/bms_commands ros_tinybms/srv/BmsCommands "{command: 2}"
+ros2 service call /tiny_bms/bms_commands ros_tinybms/srv/BmsCommands "{command: 5}"
+```
+
+Clear operations are irreversible. The operator confirms restarting the BMS is
+safe in this robot; communication can briefly restart with the device.
+Lost acknowledgement does not prove a command did not execute. Verify device
+state before considering retry; do not infer persistent changes from a response.
+
+For node ID 1, request ID is `0x201` (`0x200 | node_id`) and response ID is
+`0x241` (`0x240 | node_id`). The transferred protocol notes describe section 2.1.1
+payload `02 OPTION` (01 clear events, 02 clear statistics, 05 reset), success
+`01 02`, and error `00 02 ERROR`. One-register formats:
+
+| Operation | Request payload | Success response |
+| --- | --- | --- |
+| Read | `03 ADDR_MSB ADDR_LSB 00 01` | `01 03 02 VALUE_MSB VALUE_LSB 00` |
+| Write | `10 ADDR_MSB ADDR_LSB 00 01 VALUE_MSB VALUE_LSB 00` | `01 10 ADDR_MSB ADDR_LSB 00 01` |
+
+Verify the manual before constructing raw frames; other commands use different
+formats/byte orders. These notes do not authorize independent raw requests while
+the driver is running.
 
 ### ODRIVE
 
@@ -462,16 +1039,16 @@ exceeds four digits.
 RPS velocity rounds tiny readings to 0.00 at two decimals, suppressing negative
 zero; RPM and degree position similarly round sub-integer readings to zero.
 This rounding is display-only.
-Numbers use the existing
-monospace fallback font independently of the saved label font, and normal readouts
+Numbers use bundled Nasalization MonoNumeric, and normal readouts
 place right-aligned numbers and units in separate columns so units stay stationary.
-Normal measurement names, numbers, and units share a base size of 75% of the
-configured font size (20 px at the 26 px default). All normal rows across all four
-drives use one fitted size, constrained by the smallest visible measurement row.
-The three-column layout reserves space for the longest measurement names, signed
-scientific numeric formats and INVALID, and up to three unit characters. Sizing
-uses the definitions for both status pages and all selectable units, so changing values or units
-does not independently resize rows. Enlarged values and chart annotations retain
+Normal measurement names, numbers, and units share BATTERY's base size of 60% of
+the configured font size with a 12 px base minimum (15.6 px at the 26 px default).
+Names/units retain muted gray-cyan (#a8c3c6), and values retain white.
+Each label, number, and unit fits its own field rather than sharing the smallest
+fitted size across all drives. This prevents a long label/unit in one quadrant
+from making otherwise-fitting numbers smaller than BATTERY. The three-column
+layout and fixed unit positions are preserved; an individual field can shrink
+when its own text or available space requires it. Enlarged values and chart annotations retain
 their intentionally different sizing. Saved font settings are unchanged.
 
 Unit labels are limited to three characters; velocity defaults to rps, replacing
@@ -696,7 +1273,7 @@ and resets to off on reload. Under Developer > Simulated Error Codes, each drive
 selector and previous/next actions for the documented single flags and zero. Choosing
 a running or idle scenario resets that drive's error to zero; Error sets it to 1;
 No Data retains it. Multiple live error flags are decoded, but the developer selector
-simulates one flag at a time. Appearance settings control the font and font size. The
+simulates one flag at a time. Appearance settings control the font size. The
 grid scrolls when the panel is too small to fit all quadrants or multiple errors.
 
 ## Validate, package, and install
@@ -805,6 +1382,17 @@ handoff evidence; gaps are intentionally not invented.
 | 0.0.97       | Increased normal measurement numeric font size while retaining shrink-to-fit and compact labels/units; packaged, installed, and reported a Foxglove refresh. |
 | 0.0.99       | Unified measurement sizing, limited units to three characters, and added saved rps/rpm switching with velocity-specific rounding; packaged, installed, and reported a Foxglove refresh. |
 | 0.0.100      | Matched graph-unit label blue and added saved Celsius/Fahrenheit and rev/rad/deg selections with converted graphs; packaged, installed, and reported a Foxglove refresh. |
+| 0.0.101      | Added BATTERY controls foundation, raw reads, and guarded developer-only writes; transferred TinyBMS operations into this handoff, confirmed robot can1, packaged/installed, and reported a Foxglove refresh. Live writes were disabled in this foundation. |
+| 0.0.102      | Added five Battery Insider-style BATTERY pages, named staged settings/review/readback, temperatures/balancing, historical events/statistics, guarded clear/reset, and freshness labels. Passed lint/types, 22 focused tests and mocked UI checks; packaged/installed and reported a Foxglove refresh. Live BMS behavior remains unverified. |
+| 0.0.103      | Replaced BATTERY workflows with three compact arrow-only pages matching bms.txt; removed raw access, permission gates, and recency clutter. Added cutoff-scaled current bar, all 15 requested settings, and stored events/statistics with BMS-time timestamps. Upload/clear use one popup; restart has none. Passed lint/types, 27 focused tests, 32 mocked workflow checks, and nine contained layouts; packaged/installed, verified matching bundle hashes, and reported a Foxglove refresh. Live BMS behavior remains unverified. |
+| 0.0.104      | Applied BATTERY display/layout feedback, saved clickable degree-marked Celsius/Fahrenheit indications (settings remain Celsius), independent group refreshes, complete initial load, and one transient safe-read retry without mutation retries. Passed lint/types, 33 focused tests, and 46 mocked browser checks; packaged/installed, verified bundle hashes, and reported a Foxglove refresh. Live CAN/BMS behavior remains unverified. |
+| 0.0.105      | Rounded live SOC to integer percent; added state-driven banner/readout colors, Celsius setting degree symbols, settings heading spacing, and abbreviated uniformly fitted statistics. Passed lint/types, 33 regression tests, and 66 mocked browser checks; packaged/installed, verified bundle hashes, and reported a Foxglove refresh. Native/live BMS behavior remains unverified. |
+| 0.0.106      | Added independent enlarged live readouts with keyboard restoration, shared fixed precision, numeric-column word alignment, a centered 3 px current-zero marker, and standard idle-page bottom padding. Passed lint/types, 33 regression tests, and mocked interaction/geometry/typography checks; packaged/installed, verified bundle hashes, and reported a Foxglove refresh. Native/live BMS behavior remains unverified. |
+| 0.0.107      | Refined BATTERY state colors and white discharging banner text; rounded current-scale labels to whole amperes, shortened service indicators with full hover details, removed the cancel x from reads, and displayed N/A for disconnected external sensors. Passed lint/types, 33 regression tests, and 48 mocked browser checks; packaged/installed, verified bundle hashes, and reported a Foxglove refresh. Native/live BMS behavior remains unverified. |
+| 0.0.108      | Harmonized normal ODRIVE/BATTERY measurement sizing and colors: BATTERY's 60%/12 px-minimum base, ODRIVE's muted labels/units, and white numbers. Preserved semantic colors, enlarged/graph sizing, saved choices, and fitting behavior. Passed lint/types, 48 regression tests, 48 mocked sizing/palette profiles, and interaction checks; packaged/installed, verified bundle hashes, and reported a Foxglove refresh. Native/live-hardware behavior remains unverified. |
+| 0.0.109      | Replaced ODRIVE's global font shrink with independent normal-field fitting; made BATTERY MANAGEMENT permanent, added a matching page/firmware title bar, and moved service feedback above content. Added serialized, validated public/internal firmware reads and developer simulation. Passed lint/types, 50 regressions, mocked fitting/layout/firmware checks, and visual inspection; packaged/installed, verified matching bundle hashes, and reported a Foxglove refresh. Native/live-hardware behavior remains unverified. |
+| 0.0.110      | Renamed the live page BMS Telemetry, title-cased BATTERY headings/actions/short labels, capitalized service feedback, and matched READ FAILED to missing-index caution yellow. Preserved saved IDs/choices, protocol values, and units. Passed lint/types, 35 regressions, and 66 mocked browser checks; packaged/installed, verified matching bundle hashes, and reported a Foxglove refresh. Native/live-hardware behavior remains unverified. |
+| 0.0.111      | Restored the all-caps BATTERY MANAGEMENT banner, shortened long Cell/System labels with full names retained on hover/accessibility/review, and aligned feedback with the page title. Passed lint/types, 35 regressions, and 50 mocked browser checks; packaged/installed, verified matching bundle hashes, and reported a Foxglove refresh. Native/live-hardware behavior remains unverified. |
 | 0.0.91       | Stabilized index polling and captured observed transient faults and historical disarms; packaged, installed, and reported a Foxglove refresh. |
 | 0.0.90       | Refined graph live value, units and pause colors; animated signed telemetry without automatic fault cycling; packaged, installed, and reported a Foxglove refresh. |
 | 0.0.89       | Centered graph titles, right-aligned pause, added a linear zero baseline and a live value; packaged, installed, and reported a Foxglove refresh. |

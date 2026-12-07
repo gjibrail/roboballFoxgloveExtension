@@ -197,6 +197,10 @@ test("renders committed telemetry, switches saved measurement units, and complet
       node.props["aria-label"]?.startsWith(label))[0];
   try {
     Module._load = function (request, ...args) {
+      if (request === "./bundledFonts") {
+        return { useBundledFont: (_doc, kind) =>
+          `"RAD Nasalization${kind === "numeric" ? " MonoNumeric" : ""}", "Cascadia Code", "IBM Plex Mono", monospace` };
+      }
       return request === "react-dom/client" ? { createRoot: () => root } : originalLoad.call(this, request, ...args);
     };
     for (const extension of [".ts", ".tsx"]) {
@@ -217,7 +221,7 @@ test("renders committed telemetry, switches saved measurement units, and complet
     let panelSettings;
     const context = {
       panelElement: {},
-      initialState: {},
+      initialState: { useNasalization: false, useNasalizationMonoNumeric: false },
       subscribe() {},
       watch() {},
       saveState(state) { savedState = state; },
@@ -256,7 +260,31 @@ test("renders committed telemetry, switches saved measurement units, and complet
       findAll(row, (node) => typeof node.props?.text === "string"));
     assert.equal(readouts.length, 72);
     assert.equal(new Set(readouts.map((node) => node.props.maxFontSize)).size, 1);
-    assert.ok(readouts.every((node) => node.props.minFontSize === node.props.maxFontSize));
+    assert.equal(readouts[0].props.maxFontSize, 15.6);
+    assert.ok(readouts.every((node) => node.props.minFontSize === undefined));
+    const fallbackFont = '"Cascadia Code", "IBM Plex Mono", monospace';
+    const selectedNumberFont = `"RAD Nasalization MonoNumeric", ${fallbackFont}`;
+    const labelFont = `"RAD Nasalization", ${fallbackFont}`;
+    assert.equal(panelSettings.nodes.appearance.fields.useNasalization, undefined);
+    assert.equal(panelSettings.nodes.appearance.fields.useNasalizationMonoNumeric, undefined);
+    assert.equal(savedState.useNasalization, undefined);
+    assert.equal(savedState.useNasalizationMonoNumeric, undefined);
+    assert.equal(readouts[0].props.fontFamily, labelFont);
+    assert.equal(readouts[1].props.fontFamily, selectedNumberFont);
+    assert.equal(readouts[2].props.fontFamily, labelFont);
+    panelSettings.actionHandler({ action: "update", payload: {
+      path: ["appearance", "fontSize"], input: "number", value: 36,
+    } });
+    root.flush();
+    const resizedReadouts = findAll(root.committed, (node) =>
+      node.props?.["data-odrive-measurement-row"] !== undefined).flatMap((row) =>
+      findAll(row, (node) => typeof node.props?.text === "string"));
+    assert.ok(resizedReadouts.every((node) =>
+      Math.abs(node.props.maxFontSize - 21.6) < 1e-9 && node.props.minFontSize === undefined));
+    panelSettings.actionHandler({ action: "update", payload: {
+      path: ["appearance", "fontSize"], input: "number", value: 26,
+    } });
+    root.flush();
     assert.equal(savedState.positionUnit, "rev");
     assert.equal(savedState.temperatureUnit, "\u00b0C");
     unitButtons("Position")[0].props.onClick();
@@ -295,6 +323,9 @@ test("renders committed telemetry, switches saved measurement units, and complet
     button("Expand DRIVE 1: MOTION VELOCITY").props.onClick();
     root.flush();
     assert.ok(button("Restore DRIVE 1 status readouts from MOTION / VELOCITY"));
+    assert.ok(findAll(root.committed, (node) =>
+      node.props?.accessibleLabel === "DRIVE 1: MOTION / VELOCITY -30" &&
+      node.props.fontFamily === selectedNumberFont).length);
     unitButtons()[0].props.onClick();
     root.flush();
     assert.equal(savedState.velocityUnit, "rps");
@@ -305,6 +336,10 @@ test("renders committed telemetry, switches saved measurement units, and complet
     root.flush();
     let chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
     assert.equal(chart.props.unit, "rps");
+    assert.equal(chart.props.numberFontFamily, selectedNumberFont);
+    assert.ok(findAll(chart.type(chart.props), (node) =>
+      node.props?.accessibleLabel === "Maximum" &&
+      node.props.fontFamily === selectedNumberFont).length);
     const recorded = structuredClone(chart.props.samples);
     chart.props.onUnitClick();
     root.flush();
@@ -378,6 +413,8 @@ test("renders committed telemetry, switches saved measurement units, and complet
     assert.equal(savedState.velocityUnit, "rpm");
     assert.equal(savedState.positionUnit, "rad");
     assert.equal(savedState.temperatureUnit, "\u00b0F");
+    assert.equal(savedState.fontSize, 26);
+    assert.equal(panelSettings.nodes.appearance.fields.useNasalizationMonoNumeric, undefined);
     cleanupRestored();
   } finally {
     dispatcher.current = null;

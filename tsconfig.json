@@ -7,7 +7,7 @@
     "moduleResolution": "bundler",
     "rootDir": "./src",
     "outDir": "./dist",
-    "lib": ["dom"],
+    "lib": ["dom", "dom.iterable"],
 
     // These two settings prevent typescript from emitting .d.ts files we don't need in
     // the compiled extension.

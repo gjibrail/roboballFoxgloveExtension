@@ -3,27 +3,56 @@ import { ReactElement, useCallback, useEffect, useLayoutEffect, useState } from 
 import { createRoot } from "react-dom/client";
 
 import {
+  BatteryEventsView,
+  BatteryLiveReadouts,
+  BatterySettingsView,
+  batteryControlStyle,
+  batteryOperationText,
+  batteryStateAppearance,
+  batteryTitleCase,
+} from "./BatteryViews";
+import {
   DevModeRibbon,
   FitText,
   WARNING_YELLOW as COLOR_WARN,
   parseMessagePath,
 } from "./ESTOPPanel";
+import {
+  BatteryDiagnostics,
+  BatteryTelemetry,
+  CellReading,
+  parseBatteryDiagnostics,
+  parseBatteryTelemetry,
+} from "./batteryMessages";
+import { useBundledFont } from "./bundledFonts";
+import {
+  TemperatureUnit,
+  measurementBaseFontSize,
+  panelFeedbackFontSize,
+  panelSubtitleFontSize,
+} from "./odriveNumber";
+import { BatteryPage, batteryScenarios, useBatteryOperations } from "./useBatteryOperations";
 
 const CELL_COUNT = 10;
-const SIMULATION_PERIOD_MS = 60_000;
-
-type CellReading = number | undefined;
+const pages: BatteryPage[] = ["live", "settings", "events"];
+const pageLabels = { live: "BMS Telemetry", settings: "Settings", events: "Events & Statistics" };
+const batteryStatuses = [
+  "Charging",
+  "Fully charged",
+  "Discharging",
+  "Regeneration",
+  "Idle",
+  "Fault",
+];
+const COLOR_OK = "#00a83f";
+const COLOR_CRIT = "#c62828";
+const COLOR_NONE = "#546e7a";
+const TRACK_COLOR = "#232b2e";
 type PackStatus = "waiting" | "invalid" | "unconfigured";
-type Diagnostics = { cells: CellReading[] };
-type Telemetry = {
-  status: string;
-  soc: number | undefined;
-  packVoltage: number | undefined;
-  packCurrent: number | undefined;
-  bmsTemp: number | undefined;
-};
-
 type PanelConfig = {
+  page: BatteryPage;
+  registerService: string;
+  commandService: string;
   diagnosticsTopic: string;
   telemetryTopic: string;
   minVoltage: number;
@@ -33,169 +62,84 @@ type PanelConfig = {
   warnHigh: number;
   critHigh: number;
   allowedImbalanceMv: number;
-  useNasalization: boolean;
-  showSummary: boolean;
-  showStatusLine: boolean;
+  currentChargeMax?: number;
+  currentDischargeMax?: number;
+  temperatureUnit: TemperatureUnit;
   fontSize: number;
   manualMode: boolean;
   simulate: boolean;
   manualCells: number[];
   manualStatus: string;
   manualCurrent: number;
+  manualBmsTemp: number;
+  manualPackTemp1: number;
+  manualPackTemp2: number;
+  manualSensorsDisconnected: boolean;
+  manualTelemetryLoss: boolean;
+  manualDiagnosticsLoss: boolean;
+  manualBalancingRequested: number;
+  manualBalancingActive: number;
+  manualEvent: string;
 };
-
-type Scenario = { label: string; cells: number[] };
-
-const batteryStatuses = [
-  "Charging",
-  "Fully charged",
-  "Discharging",
-  "Regeneration",
-  "Idle",
-  "Fault",
-];
-
-const COLOR_OK = "#00a83f";
-const COLOR_CRIT = "#c62828";
-const COLOR_NONE = "#546e7a";
-const TRACK_COLOR = "#232b2e";
-
 const defaultConfig: PanelConfig = {
+  page: "live",
+  registerService: "/tiny_bms/register_access",
+  commandService: "/tiny_bms/bms_commands",
   diagnosticsTopic: "/tiny_bms/battery_diagnostics",
   telemetryTopic: "/tiny_bms/battery_telemetry",
-  // Limits from BMS_SP.ecf: fully discharged 3.00, fully charged 3.60, cutoffs 2.50 / 3.65.
-  minVoltage: 3.0,
+  // Display defaults from BMS_SP.ecf; these never write the BMS.
+  minVoltage: 3,
   maxVoltage: 3.6,
   critLow: 2.5,
-  warnLow: 3.0,
+  warnLow: 3,
   warnHigh: 3.62,
   critHigh: 3.65,
   allowedImbalanceMv: 15,
-  useNasalization: true,
-  showSummary: true,
-  showStatusLine: true,
+  temperatureUnit: "\u00b0C",
   fontSize: 26,
   manualMode: false,
   simulate: false,
   manualCells: Array.from({ length: CELL_COUNT }, () => 3.3),
   manualStatus: "Discharging",
   manualCurrent: -10,
+  manualBmsTemp: 27,
+  manualPackTemp1: 25,
+  manualPackTemp2: 26,
+  manualSensorsDisconnected: false,
+  manualTelemetryLoss: false,
+  manualDiagnosticsLoss: false,
+  manualBalancingRequested: 0,
+  manualBalancingActive: 0,
+  manualEvent: "No event received during this run",
 };
-
-const scenarios: Record<string, Scenario> = {
-  full: { label: "Fully charged (3.60)", cells: Array.from({ length: CELL_COUNT }, () => 3.6) },
+const scenarios: Record<string, { label: string; cells: number[] }> = {
+  full: { label: "Fully Charged (3.60)", cells: Array.from({ length: CELL_COUNT }, () => 3.6) },
   nominal: {
-    label: "Nominal (balanced)",
+    label: "Nominal (Balanced)",
     cells: [3.31, 3.32, 3.31, 3.3, 3.32, 3.31, 3.3, 3.31, 3.32, 3.3],
   },
-  low: {
-    label: "Low (warning)",
-    cells: [3.02, 3.01, 3.03, 3.0, 3.02, 3.01, 3.03, 3.02, 3.01, 3.02],
-  },
+  low: { label: "Low (Warning)", cells: [3.02, 3.01, 3.03, 3, 3.02, 3.01, 3.03, 3.02, 3.01, 3.02] },
   imbalanced: {
-    label: "Imbalanced (over 15 mV)",
+    label: "Imbalanced (Over 15 mV)",
     cells: [3.32, 3.31, 3.33, 3.3, 3.3, 3.34, 3.31, 3.29, 3.32, 3.31],
   },
   weakCell: {
-    label: "One weak cell (critical)",
+    label: "One Weak Cell (Critical)",
     cells: [3.3, 3.31, 3.3, 3.29, 3.3, 2.5, 3.31, 3.3, 3.29, 3.3],
   },
   overVoltage: {
-    label: "Over-voltage cell",
+    label: "Over-Voltage Cell",
     cells: [3.58, 3.6, 3.62, 3.58, 3.59, 3.65, 3.6, 3.59, 3.58, 3.6],
   },
-  empty: { label: "Fully discharged (3.00)", cells: Array.from({ length: CELL_COUNT }, () => 3.0) },
+  empty: { label: "Fully Discharged (3.00)", cells: Array.from({ length: CELL_COUNT }, () => 3) },
 };
 
-function toCellArray(value: unknown): CellReading[] | undefined {
-  let list: unknown[] | undefined;
-  if (Array.isArray(value)) {
-    list = value as unknown[];
-  } else if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
-    list = Array.from(value as unknown as ArrayLike<number>);
-  }
-  if (!list) {
-    return undefined;
-  }
-  return Array.from({ length: CELL_COUNT }, (_, i) => {
-    const entry = list[i];
-    // The BMS reports unused or unread cells as zero.
-    return typeof entry === "number" && Number.isFinite(entry) && entry > 0 ? entry : undefined;
-  });
+function fillPercent(voltage: CellReading, config: PanelConfig): number {
+  const range = config.maxVoltage - config.minVoltage;
+  return voltage == undefined || range <= 0
+    ? 0
+    : Math.min(100, Math.max(0, ((voltage - config.minVoltage) / range) * 100));
 }
-
-function finiteOrUndefined(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function toTelemetry(message: unknown): Telemetry | undefined {
-  if (typeof message !== "object" || message == null) {
-    return undefined;
-  }
-  const fields = message as Record<string, unknown>;
-  return {
-    status: typeof fields.status === "string" ? fields.status : "Unknown",
-    soc: finiteOrUndefined(fields.soc),
-    packVoltage: finiteOrUndefined(fields.pack_voltage),
-    packCurrent: finiteOrUndefined(fields.pack_current),
-    bmsTemp: finiteOrUndefined(fields.bms_temp),
-  };
-}
-
-function toDiagnostics(message: unknown): Diagnostics | undefined {
-  if (typeof message !== "object" || message == null) {
-    return undefined;
-  }
-  const fields = message as Record<string, unknown>;
-  const cells = toCellArray(fields.cell_voltages);
-  if (!cells) {
-    return undefined;
-  }
-  return { cells };
-}
-
-function statusColor(status: string): string {
-  switch (status.toLowerCase()) {
-    case "charging":
-    case "regeneration":
-      return "#0e7490";
-    case "fully charged":
-      return COLOR_OK;
-    case "discharging":
-      return "#1565c0";
-    case "idle":
-      return COLOR_NONE;
-    case "fault":
-      return COLOR_CRIT;
-    default:
-      return COLOR_WARN;
-  }
-}
-
-function statusLineText(telemetry: Telemetry): string {
-  const parts = [telemetry.status.toUpperCase()];
-  if (telemetry.soc != undefined) {
-    parts.push(`SOC ${telemetry.soc.toFixed(0)}%`);
-  }
-  if (telemetry.packVoltage != undefined) {
-    parts.push(`${telemetry.packVoltage.toFixed(1)}V`);
-  }
-  if (telemetry.packCurrent != undefined) {
-    parts.push(`${telemetry.packCurrent.toFixed(1)}A`);
-  }
-  return parts.join("  ");
-}
-
-function simulatedCells(elapsedMs: number): number[] {
-  const progress = (elapsedMs % SIMULATION_PERIOD_MS) / SIMULATION_PERIOD_MS;
-  return Array.from({ length: CELL_COUNT }, (_, i) => {
-    const spread = Math.sin(i * 2.4) * 0.004;
-    // Cell 7 sags faster than the rest so the spread grows during the discharge.
-    const sag = i === 6 ? 0.06 * progress : 0;
-    return Math.min(3.6, Math.max(2.9, 3.6 - progress * 0.6 + spread - sag));
-  });
-}
-
 function cellColor(voltage: CellReading, config: PanelConfig): string {
   if (voltage == undefined) {
     return COLOR_NONE;
@@ -208,117 +152,181 @@ function cellColor(voltage: CellReading, config: PanelConfig): string {
   }
   return COLOR_OK;
 }
-
-function fillPercent(voltage: CellReading, config: PanelConfig): number {
-  const range = config.maxVoltage - config.minVoltage;
-  if (voltage == undefined || range <= 0) {
-    return 0;
-  }
-  return Math.min(100, Math.max(0, ((voltage - config.minVoltage) / range) * 100));
+function simulatedCells(elapsedMs: number): number[] {
+  const progress = (elapsedMs % 60000) / 60000;
+  return Array.from({ length: CELL_COUNT }, (_, index) =>
+    Math.min(
+      3.6,
+      Math.max(
+        2.9,
+        3.6 - progress * 0.6 + Math.sin(index * 2.4) * 0.004 - (index === 6 ? 0.06 * progress : 0),
+      ),
+    ),
+  );
 }
-
-function formatVoltage(voltage: CellReading): string {
-  return voltage == undefined ? "--" : voltage.toFixed(2);
-}
-
-const numberKeys = [
-  "minVoltage",
-  "maxVoltage",
-  "critLow",
-  "warnLow",
-  "warnHigh",
-  "critHigh",
-  "allowedImbalanceMv",
-  "fontSize",
-] as const;
-
-function initialConfig(initialState: Partial<PanelConfig> | undefined): PanelConfig {
-  const saved = { ...initialState };
-  // Replaced by the two topic settings; drop the draft's invented path.
-  delete (saved as { cellsPath?: string }).cellsPath;
-  const manualCells = Array.isArray(saved.manualCells) ? saved.manualCells : [];
-  return {
+function initialConfig(initialState: unknown): PanelConfig {
+  const saved = initialState as Partial<PanelConfig> | undefined;
+  const savedPage: unknown = saved?.page;
+  const manualCells = Array.isArray(saved?.manualCells) ? saved.manualCells : [];
+  const config: PanelConfig = {
     ...defaultConfig,
     ...saved,
-    // Simulation always starts off so a reloaded layout never shows fake data.
+    page:
+      savedPage === "settings" || savedPage === "tools" || savedPage === "controls"
+        ? ("settings" as const)
+        : savedPage === "events"
+          ? ("events" as const)
+          : ("live" as const),
+    registerService:
+      typeof saved?.registerService === "string"
+        ? saved.registerService
+        : defaultConfig.registerService,
+    commandService:
+      typeof saved?.commandService === "string"
+        ? saved.commandService
+        : defaultConfig.commandService,
     simulate: false,
-    manualCells: defaultConfig.manualCells.map((fallback, i) => {
-      const entry = manualCells[i];
-      return typeof entry === "number" ? entry : fallback;
-    }),
+    temperatureUnit: saved?.temperatureUnit === "\u00b0F" ? "\u00b0F" : "\u00b0C",
+    currentChargeMax:
+      typeof saved?.currentChargeMax === "number" &&
+      Number.isFinite(saved.currentChargeMax) &&
+      saved.currentChargeMax > 0
+        ? saved.currentChargeMax
+        : undefined,
+    currentDischargeMax:
+      typeof saved?.currentDischargeMax === "number" &&
+      Number.isFinite(saved.currentDischargeMax) &&
+      saved.currentDischargeMax > 0
+        ? saved.currentDischargeMax
+        : undefined,
+    manualCells: defaultConfig.manualCells.map((fallback, index) =>
+      typeof manualCells[index] === "number" ? manualCells[index] : fallback,
+    ),
   };
+  delete (config as { cellsPath?: string }).cellsPath;
+  delete (config as { useNasalization?: unknown }).useNasalization;
+  delete (config as { useNasalizationMonoNumeric?: unknown }).useNasalizationMonoNumeric;
+  return config;
 }
 
 function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactElement {
-  const [config, setConfig] = useState<PanelConfig>(() =>
-    initialConfig(context.initialState as Partial<PanelConfig> | undefined),
-  );
-  const [diagnostics, setDiagnostics] = useState<Diagnostics | PackStatus>("unconfigured");
-  const [telemetry, setTelemetry] = useState<Telemetry | PackStatus>("unconfigured");
+  const [config, setConfig] = useState<PanelConfig>(() => initialConfig(context.initialState));
+  const [diagnostics, setDiagnostics] = useState<BatteryDiagnostics | PackStatus>("unconfigured");
+  const [telemetry, setTelemetry] = useState<BatteryTelemetry | PackStatus>("unconfigured");
+  const [connected, setConnected] = useState(false);
   const [simulatedElapsed, setSimulatedElapsed] = useState(0);
-
-  const actionHandler = useCallback((action: SettingsTreeAction) => {
-    if (action.action !== "update") {
-      return;
-    }
-
-    const [, key] = action.payload.path;
-    const { value } = action.payload;
-    if (typeof key !== "string") {
-      return;
-    }
-
-    if (key === "scenario" && typeof value === "string") {
-      const scenario = scenarios[value];
-      if (scenario) {
+  const [settingsError, setSettingsError] = useState<{ key: string; message: string }>();
+  const operations = useBatteryOperations({
+    context,
+    registerService: config.registerService,
+    commandService: config.commandService,
+    manualMode: config.manualMode,
+    page: config.page,
+    connected: !config.manualMode && connected,
+  });
+  const { setScenario, refresh } = operations;
+  const actionHandler = useCallback(
+    (action: SettingsTreeAction) => {
+      if (action.action !== "update") {
+        return;
+      }
+      const [, key] = action.payload.path;
+      const { value } = action.payload;
+      if (typeof key !== "string") {
+        return;
+      }
+      if (key === "serviceScenario" && typeof value === "string") {
+        const scenario = batteryScenarios.find((entry) => entry === value);
+        if (scenario) {
+          setScenario(scenario);
+          refresh();
+        }
+        return;
+      }
+      if (key === "temperatureUnit" && (value === "\u00b0C" || value === "\u00b0F")) {
+        setConfig((current) => ({ ...current, temperatureUnit: value }));
+        return;
+      }
+      if (key === "scenario" && typeof value === "string") {
+        const scenario = scenarios[value];
+        if (scenario) {
+          setConfig((current) => ({
+            ...current,
+            manualCells: [...scenario.cells],
+            manualMode: true,
+            simulate: false,
+          }));
+        }
+        return;
+      }
+      if ((key === "manualStatus" || key === "manualEvent") && typeof value === "string") {
+        setConfig((current) => ({ ...current, [key]: value }));
+        return;
+      }
+      const cellMatch = /^manualCell(\d+)$/.exec(key);
+      if (cellMatch && typeof value === "number" && Number.isFinite(value)) {
+        const index = Number(cellMatch[1]);
         setConfig((current) => ({
           ...current,
-          manualCells: [...scenario.cells],
-          manualMode: true,
-          simulate: false,
+          manualCells: current.manualCells.map((voltage, cell) =>
+            cell === index ? value : voltage,
+          ),
         }));
+      } else if (
+        ["diagnosticsTopic", "telemetryTopic", "registerService", "commandService"].includes(key) &&
+        typeof value === "string"
+      ) {
+        setConfig((current) => ({ ...current, [key]: value }));
+      } else if (
+        [
+          "manualMode",
+          "simulate",
+          "manualSensorsDisconnected",
+          "manualTelemetryLoss",
+          "manualDiagnosticsLoss",
+        ].includes(key) &&
+        typeof value === "boolean"
+      ) {
+        setConfig((current) => ({ ...current, [key]: value }));
+      } else if (
+        (key === "currentChargeMax" || key === "currentDischargeMax") &&
+        value == undefined
+      ) {
+        setSettingsError(undefined);
+        setConfig((current) => ({ ...current, [key]: undefined }));
+      } else if (
+        [
+          "minVoltage",
+          "maxVoltage",
+          "critLow",
+          "warnLow",
+          "warnHigh",
+          "critHigh",
+          "allowedImbalanceMv",
+          "fontSize",
+          "manualCurrent",
+          "manualBmsTemp",
+          "manualPackTemp1",
+          "manualPackTemp2",
+          "currentChargeMax",
+          "currentDischargeMax",
+        ].includes(key) &&
+        typeof value === "number" &&
+        Number.isFinite(value)
+      ) {
+        if ((key === "currentChargeMax" || key === "currentDischargeMax") && value <= 0) {
+          setSettingsError({ key, message: "Enter a positive current or leave blank." });
+          return;
+        }
+        setSettingsError(undefined);
+        setConfig((current) => ({ ...current, [key]: value }));
       }
-      return;
-    }
-
-    if (key === "manualStatus" && typeof value === "string") {
-      setConfig((current) => ({ ...current, manualStatus: value }));
-      return;
-    }
-    if (key === "manualCurrent" && typeof value === "number" && Number.isFinite(value)) {
-      setConfig((current) => ({ ...current, manualCurrent: value }));
-      return;
-    }
-
-    const cellMatch = /^manualCell(\d+)$/.exec(key);
-    if (cellMatch && typeof value === "number" && Number.isFinite(value)) {
-      const index = Number(cellMatch[1]);
-      setConfig((current) => ({
-        ...current,
-        manualCells: current.manualCells.map((voltage, i) => (i === index ? value : voltage)),
-      }));
-    } else if (
-      (key === "diagnosticsTopic" || key === "telemetryTopic") &&
-      typeof value === "string"
-    ) {
-      setConfig((current) => ({ ...current, [key]: value }));
-    } else if (
-      typeof value === "boolean" &&
-      ["useNasalization", "showSummary", "showStatusLine", "manualMode", "simulate"].includes(key)
-    ) {
-      setConfig((current) => ({ ...current, [key]: value }));
-    } else if (
-      typeof value === "number" &&
-      Number.isFinite(value) &&
-      numberKeys.includes(key as (typeof numberKeys)[number])
-    ) {
-      setConfig((current) => ({ ...current, [key]: value }));
-    }
-  }, []);
+    },
+    [setScenario, refresh],
+  );
 
   useEffect(() => {
     context.saveState(config);
-
     const voltageField = (
       label: string,
       key: string,
@@ -327,46 +335,65 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
       key,
       { label, input: "number", value, step: 0.01, min: 0, max: 5, precision: 2 },
     ];
-
     context.updatePanelSettingsEditor({
       actionHandler,
       nodes: {
         topic: {
-          label: "Topics",
+          label: "Topics & Services",
           fields: {
+            registerService: {
+              label: "Register Service",
+              input: "string",
+              value: config.registerService,
+            },
+            commandService: {
+              label: "Command Service",
+              input: "string",
+              value: config.commandService,
+            },
             diagnosticsTopic: {
               label: "Diagnostics",
               input: "messagepath",
               value: config.diagnosticsTopic,
-              help: "Provides cell_voltages (16 entries, first 10 shown).",
             },
             telemetryTopic: {
               label: "Telemetry",
               input: "messagepath",
               value: config.telemetryTopic,
-              help: "Provides status, soc, pack_voltage, pack_current and bms_temp for the status line.",
             },
           },
         },
         scale: {
-          label: "Scale & Thresholds",
+          label: "Display Scales",
           fields: Object.fromEntries([
-            voltageField("Empty (bar bottom)", "minVoltage", config.minVoltage),
-            voltageField("Full (bar top)", "maxVoltage", config.maxVoltage),
+            voltageField("Empty (Bar Bottom)", "minVoltage", config.minVoltage),
+            voltageField("Full (Bar Top)", "maxVoltage", config.maxVoltage),
             voltageField("Critical Low", "critLow", config.critLow),
             voltageField("Warning Low", "warnLow", config.warnLow),
             voltageField("Warning High", "warnHigh", config.warnHigh),
             voltageField("Critical High", "critHigh", config.critHigh),
             [
-              "allowedImbalanceMv",
+              "currentChargeMax",
               {
-                label: "Allowed Imbalance (mV)",
+                label: "Charge Current Scale (A)",
                 input: "number",
-                value: config.allowedImbalanceMv,
-                step: 1,
-                min: 0,
-                max: 500,
-                help: "The pack summary turns amber when highest minus lowest cell exceeds this.",
+                value: config.currentChargeMax,
+                min: 0.1,
+                help: "Blank uses the BMS charge cutoff.",
+                error:
+                  settingsError?.key === "currentChargeMax" ? settingsError.message : undefined,
+              },
+            ],
+            [
+              "currentDischargeMax",
+              {
+                label: "Discharge Current Scale (A)",
+                input: "number",
+                value: config.currentDischargeMax,
+                min: 0.1,
+                help: "Blank uses the BMS discharge cutoff.",
+                error:
+                  settingsError?.key === "currentDischargeMax" ? settingsError.message : undefined,
               },
             ],
           ]),
@@ -374,49 +401,31 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
         appearance: {
           label: "Appearance",
           fields: {
-            useNasalization: {
-              label: "Use Nasalization Font",
-              input: "boolean",
-              value: config.useNasalization,
-              help: "Uses the Nasalization font when installed; otherwise falls back to monospace.",
-            },
-            showStatusLine: {
-              label: "Show Status Line",
-              input: "boolean",
-              value: config.showStatusLine,
-              help: "Shows BMS status, state of charge, pack voltage and current.",
-            },
-            showSummary: {
-              label: "Show Imbalance Bar",
-              input: "boolean",
-              value: config.showSummary,
-              help: "Shows the cell voltage spread, flagged when it exceeds the allowed imbalance.",
+            temperatureUnit: {
+              label: "Temperature Units",
+              input: "select",
+              value: config.temperatureUnit,
+              options: [
+                { label: "Celsius (\u00b0C)", value: "\u00b0C" },
+                { label: "Fahrenheit (\u00b0F)", value: "\u00b0F" },
+              ],
+              help: "Display only. Click a temperature unit to switch. BMS settings stay in Celsius.",
             },
             fontSize: {
               label: "Panel Font Size",
               input: "number",
               value: config.fontSize,
-              step: 1,
               min: 12,
               max: 36,
+              step: 1,
             },
           },
         },
         developer: {
           label: "Developer",
           fields: {
-            manualMode: {
-              label: "Use Manual Values",
-              input: "boolean",
-              value: config.manualMode,
-              help: "Use the values below instead of the ROS topic.",
-            },
-            simulate: {
-              label: "Simulate Discharge",
-              input: "boolean",
-              value: config.simulate,
-              help: "Runs a 60 second full-to-empty cycle with one cell sagging faster. Needs Use Manual Values.",
-            },
+            manualMode: { label: "Use Manual Values", input: "boolean", value: config.manualMode },
+            simulate: { label: "Simulate Discharge", input: "boolean", value: config.simulate },
             scenario: {
               label: "Load Scenario",
               input: "select",
@@ -428,31 +437,69 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
                   value,
                 })),
               ],
-              help: "Fills the cell values below and turns on Use Manual Values.",
+            },
+            serviceScenario: {
+              label: "BMS Service Response",
+              input: "select",
+              value: operations.scenario,
+              options: batteryScenarios.map((value) => ({ label: batteryTitleCase(value), value })),
             },
             manualStatus: {
               label: "BMS Status",
               input: "select",
               value: config.manualStatus,
-              options: batteryStatuses.map((status) => ({ label: status, value: status })),
+              options: batteryStatuses.map((status) => ({
+                label: batteryTitleCase(status),
+                value: status,
+              })),
             },
             manualCurrent: {
               label: "Pack Current (A)",
               input: "number",
               value: config.manualCurrent,
               step: 1,
-              precision: 1,
             },
+            manualBmsTemp: {
+              label: "Onboard Temp (C)",
+              input: "number",
+              value: config.manualBmsTemp,
+            },
+            manualPackTemp1: {
+              label: "EXT Temp 1 (C)",
+              input: "number",
+              value: config.manualPackTemp1,
+            },
+            manualPackTemp2: {
+              label: "EXT Temp 2 (C)",
+              input: "number",
+              value: config.manualPackTemp2,
+            },
+            manualSensorsDisconnected: {
+              label: "External Sensors Disconnected",
+              input: "boolean",
+              value: config.manualSensorsDisconnected,
+            },
+            manualTelemetryLoss: {
+              label: "Telemetry Unavailable",
+              input: "boolean",
+              value: config.manualTelemetryLoss,
+            },
+            manualDiagnosticsLoss: {
+              label: "Diagnostics Unavailable",
+              input: "boolean",
+              value: config.manualDiagnosticsLoss,
+            },
+            manualEvent: { label: "Last Event", input: "string", value: config.manualEvent },
             ...Object.fromEntries(
-              config.manualCells.map((voltage, i) =>
-                voltageField(`Cell ${i + 1}`, `manualCell${i}`, voltage),
+              config.manualCells.map((voltage, index) =>
+                voltageField(`Cell ${index + 1}`, `manualCell${index}`, voltage),
               ),
             ),
           },
         },
       },
     });
-  }, [actionHandler, config, context]);
+  }, [actionHandler, config, context, operations.scenario, settingsError]);
 
   useEffect(() => {
     const diagnosticsPath = parseMessagePath(config.diagnosticsTopic);
@@ -461,33 +508,35 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
       (topic): topic is string => topic != undefined,
     );
     context.subscribe(config.manualMode ? [] : topics.map((topic) => ({ topic })));
+    setConnected(false);
     setDiagnostics(diagnosticsPath ? "waiting" : "unconfigured");
     setTelemetry(telemetryPath ? "waiting" : "unconfigured");
   }, [config.diagnosticsTopic, config.telemetryTopic, config.manualMode, context]);
-
   useLayoutEffect(() => {
     const diagnosticsPath = parseMessagePath(config.diagnosticsTopic);
     const telemetryPath = parseMessagePath(config.telemetryTopic);
-
     context.onRender = (renderState, done) => {
-      const currentFrame = renderState.currentFrame;
-      if (currentFrame && currentFrame.length > 0) {
-        for (const event of currentFrame) {
-          if (event.topic === diagnosticsPath?.topic) {
-            setDiagnostics(toDiagnostics(event.message) ?? "invalid");
-          }
-          if (event.topic === telemetryPath?.topic) {
-            setTelemetry(toTelemetry(event.message) ?? "invalid");
-          }
+      if (renderState.didSeek === true) {
+        setConnected(false);
+        setDiagnostics(diagnosticsPath ? "waiting" : "unconfigured");
+        setTelemetry(telemetryPath ? "waiting" : "unconfigured");
+      }
+      for (const event of renderState.currentFrame ?? []) {
+        if (event.topic === diagnosticsPath?.topic) {
+          setConnected(true);
+          setDiagnostics(parseBatteryDiagnostics(event.message) ?? "invalid");
+        }
+        if (event.topic === telemetryPath?.topic) {
+          setConnected(true);
+          setTelemetry(parseBatteryTelemetry(event.message) ?? "invalid");
         }
       }
       done();
     };
-
     context.watch("topics");
     context.watch("currentFrame");
+    context.watch("didSeek");
   }, [config.diagnosticsTopic, config.telemetryTopic, context]);
-
   const simulating = config.manualMode && config.simulate;
   useEffect(() => {
     if (!simulating) {
@@ -502,192 +551,405 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
     };
   }, [simulating]);
 
-  const panelFontFamily = config.useNasalization
-    ? '"Nasalization", "Cascadia Code", "IBM Plex Mono", monospace'
-    : '"Cascadia Code", "IBM Plex Mono", monospace';
-
-  let readings: CellReading[];
-  let status: PackStatus | undefined;
-  let statusLine: { text: string; color: string };
+  const fontFamily = useBundledFont(context.panelElement.ownerDocument, "label");
+  const numberFontFamily = useBundledFont(context.panelElement.ownerDocument, "numeric");
+  const fontSize = measurementBaseFontSize(config.fontSize);
+  let readings: CellReading[] =
+    typeof diagnostics === "string"
+      ? Array.from({ length: CELL_COUNT }, () => undefined)
+      : diagnostics.cells.slice(0, CELL_COUNT);
+  let displayedTelemetry = typeof telemetry === "string" ? undefined : telemetry;
+  let displayedDiagnostics = typeof diagnostics === "string" ? undefined : diagnostics;
   if (config.manualMode) {
-    readings = simulating ? simulatedCells(simulatedElapsed) : config.manualCells;
-    const manualKnown = readings.filter((voltage): voltage is number => voltage != undefined);
-    const manualSoc =
-      manualKnown.length > 0
-        ? manualKnown.reduce((a, b) => a + fillPercent(b, config), 0) / manualKnown.length
-        : undefined;
-    statusLine = {
-      text: statusLineText({
-        status: config.manualStatus,
-        soc: manualSoc,
-        packVoltage: manualKnown.reduce((a, b) => a + b, 0),
-        packCurrent: config.manualCurrent,
-        bmsTemp: undefined,
-      }),
-      color: statusColor(config.manualStatus),
-    };
-  } else {
-    if (typeof diagnostics === "string") {
-      readings = Array.from({ length: CELL_COUNT }, () => undefined);
-      status = diagnostics;
-    } else {
-      readings = diagnostics.cells;
-    }
-    if (typeof telemetry === "string") {
-      statusLine = {
-        text:
-          telemetry === "invalid"
-            ? "INVALID DATA"
-            : telemetry === "waiting"
-              ? "NO DATA"
-              : "NOT CONFIGURED",
-        color: telemetry === "invalid" ? COLOR_WARN : COLOR_NONE,
-      };
-    } else {
-      statusLine = { text: statusLineText(telemetry), color: statusColor(telemetry.status) };
-    }
+    const cells = simulating ? simulatedCells(simulatedElapsed) : config.manualCells;
+    const known = cells.filter(Number.isFinite);
+    readings = config.manualDiagnosticsLoss
+      ? Array.from({ length: CELL_COUNT }, () => undefined)
+      : cells;
+    displayedTelemetry = config.manualTelemetryLoss
+      ? undefined
+      : parseBatteryTelemetry({
+          status: config.manualStatus,
+          soc:
+            known.length > 0
+              ? known.reduce((sum, voltage) => sum + fillPercent(voltage, config), 0) / known.length
+              : undefined,
+          pack_voltage: known.reduce((sum, voltage) => sum + voltage, 0),
+          pack_current: config.manualCurrent,
+          min_cell_voltage: known.length > 0 ? Math.min(...known) : undefined,
+          max_cell_voltage: known.length > 0 ? Math.max(...known) : undefined,
+          bms_temp: config.manualBmsTemp,
+          pack_temp1: config.manualSensorsDisconnected ? NaN : config.manualPackTemp1,
+          pack_temp2: config.manualSensorsDisconnected ? NaN : config.manualPackTemp2,
+        });
+    displayedDiagnostics = config.manualDiagnosticsLoss
+      ? undefined
+      : parseBatteryDiagnostics({ cell_voltages: cells, last_event: config.manualEvent });
   }
-
-  const known = readings.filter((voltage): voltage is number => voltage != undefined);
-  const spreadMv =
-    known.length > 0 ? Math.round((Math.max(...known) - Math.min(...known)) * 1000) : 0;
-  const imbalanced = status == undefined && spreadMv > config.allowedImbalanceMv;
-  const summaryText =
-    status === "invalid"
-      ? "INVALID DATA"
-      : status === "waiting"
-        ? "NO DATA"
-        : status === "unconfigured"
-          ? "NOT CONFIGURED"
-          : known.length === 0
-            ? "NO DATA"
-            : `${imbalanced ? "IMBALANCE  " : ""}Δ ${spreadMv} MV`;
-
-  const renderCell = (voltage: CellReading, index: number): ReactElement => {
-    const color = cellColor(voltage, config);
-    return (
-      <article
-        key={index}
-        aria-label={`Cell ${index + 1}: ${voltage == undefined ? "no data" : `${formatVoltage(voltage)} volts`}`}
-        style={{
-          boxSizing: "border-box",
-          minWidth: 0,
-          minHeight: 0,
-          padding: "4px",
-          border: `1px solid ${color}`,
-          borderRadius: "4px",
-          background: "#1d2427",
-          display: "flex",
-          flexDirection: "column",
-          gap: "4px",
-        }}
-      >
-        <div style={{ flex: "1 1 0", minHeight: 0 }}>
-          <FitText
-            text={formatVoltage(voltage)}
-            accessibleLabel={`Cell ${index + 1} voltage`}
-            maxFontSize={Math.round(config.fontSize * 0.7)}
-            fontFamily={panelFontFamily}
-          />
-        </div>
-        <div
-          style={{
-            flex: "5 1 0",
-            minHeight: 0,
-            borderRadius: "2px",
-            background: TRACK_COLOR,
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "flex-end",
-            overflow: "hidden",
-          }}
-        >
-          <div
-            style={{
-              height: `${fillPercent(voltage, config)}%`,
-              background: color,
-              transition: "height 120ms linear, background 120ms linear",
-            }}
-          />
-        </div>
-        <div style={{ flex: "1 1 0", minHeight: 0, opacity: 0.8 }}>
-          <FitText
-            text={String(index + 1)}
-            accessibleLabel={`Cell ${index + 1}`}
-            maxFontSize={Math.round(config.fontSize * 0.6)}
-            fontFamily={panelFontFamily}
-          />
-        </div>
-      </article>
-    );
+  const chargeScale = config.currentChargeMax ?? operations.snapshot[318]?.raw;
+  const dischargeScale = config.currentDischargeMax ?? operations.snapshot[317]?.raw;
+  const current = displayedTelemetry?.packCurrent;
+  const stateAppearance = batteryStateAppearance(
+    displayedTelemetry?.invalidFields?.includes("status") === true
+      ? undefined
+      : displayedTelemetry?.status,
+  );
+  const currentScale = current != undefined && current < 0 ? dischargeScale : chargeScale;
+  const currentWidth =
+    current != undefined && currentScale != undefined && currentScale > 0
+      ? Math.min(1, Math.abs(current) / currentScale) * 50
+      : 0;
+  const serviceAvailable = config.manualMode || context.callService != undefined;
+  const toggleTemperatureUnit = (): void => {
+    setConfig((saved) => ({
+      ...saved,
+      temperatureUnit: saved.temperatureUnit === "\u00b0C" ? "\u00b0F" : "\u00b0C",
+    }));
   };
-
+  const firmwareLabel = config.manualMode
+    ? "FW DEV"
+    : operations.firmwareError != undefined
+      ? "FW ERR"
+      : operations.firmware
+        ? `FW ${operations.firmware.publicRelease} (${operations.firmware.internal})`
+        : "FW ...";
+  const firmwareDetail = config.manualMode
+    ? "Firmware is simulated in developer mode."
+    : (operations.firmwareError ??
+      (operations.firmware
+        ? `Public release ${operations.firmware.publicRelease}; internal version ${operations.firmware.internal}. Registers 501 (low byte) and 502.`
+        : "Firmware not yet read."));
   return (
     <main
       style={{
         boxSizing: "border-box",
-        position: "relative",
         width: "100%",
         height: "100%",
         minHeight: 0,
         padding: "8px",
         background: "#151a1c",
         color: "#f2f5f4",
-        fontFamily: panelFontFamily,
+        fontFamily,
+        fontSize,
         display: "flex",
         flexDirection: "column",
         gap: "8px",
+        position: "relative",
       }}
     >
       {config.manualMode ? <DevModeRibbon /> : undefined}
-      {config.showStatusLine ? (
-        <div
-          style={{
-            flex: "0 0 12%",
-            minHeight: 0,
-            padding: "0 4px",
-            borderRadius: "4px",
-            background: statusLine.color,
-          }}
-        >
-          <FitText
-            text={statusLine.text}
-            accessibleLabel={`Battery status: ${statusLine.text}`}
-            maxFontSize={Math.round(config.fontSize * 0.7)}
-            fontFamily={panelFontFamily}
-          />
-        </div>
-      ) : undefined}
-      <section
+      <nav
+        aria-label="Battery pages"
         style={{
-          flex: "1 1 0",
-          minHeight: 0,
-          display: "grid",
-          gridTemplateColumns: `repeat(${CELL_COUNT}, minmax(0, 1fr))`,
-          gridTemplateRows: "minmax(0, 1fr)",
-          columnGap: "8px",
+          display: "flex",
+          flex: "0 0 10%",
+          minHeight: "24px",
+          background: stateAppearance.banner,
+          borderRadius: "4px",
+          color: stateAppearance.bannerText,
         }}
       >
-        {readings.map(renderCell)}
-      </section>
-      {config.showSummary ? (
-        <div
-          style={{
-            flex: "0 0 12%",
-            minHeight: 0,
-            padding: "0 4px",
-            borderRadius: "4px",
-            background: imbalanced ? COLOR_WARN : "transparent",
-          }}
-        >
+        {(["previous", "title", "next"] as const).map((part) =>
+          part === "title" ? (
+            <div key={part} style={{ flex: "1 1 0", minWidth: 0, minHeight: 0 }}>
+              <FitText
+                text="BATTERY MANAGEMENT"
+                accessibleLabel="Battery management"
+                maxFontSize={config.fontSize}
+                fontFamily={fontFamily}
+                color={stateAppearance.bannerText}
+                uppercase={false}
+                noWrap
+              />
+            </div>
+          ) : (
+            <button
+              key={part}
+              type="button"
+              aria-label={`${part === "previous" ? "Previous" : "Next"} Battery Page`}
+              title={`${part === "previous" ? "Previous" : "Next"} Battery Page`}
+              onClick={() => {
+                setConfig((saved) => ({
+                  ...saved,
+                  page: pages[
+                    (pages.indexOf(saved.page) + (part === "next" ? 1 : -1) + pages.length) %
+                      pages.length
+                  ]!,
+                }));
+              }}
+              style={{
+                flex: "0 0 26px",
+                minWidth: 0,
+                padding: 0,
+                color: "inherit",
+                background: "transparent",
+                border: 0,
+                cursor: "pointer",
+                fontSize: Math.min(config.fontSize, 24),
+                lineHeight: 1,
+              }}
+            >
+              {part === "previous" ? "\u2039" : "\u203a"}
+            </button>
+          ),
+        )}
+      </nav>
+      <div
+        aria-label="Battery page and firmware"
+        style={{
+          flex: "0 0 14px",
+          minHeight: 0,
+          padding: "0 4px",
+          display: "flex",
+          gap: "4px",
+        }}
+      >
+        <div style={{ flex: "1 1 0", minWidth: 0 }}>
           <FitText
-            text={summaryText}
-            accessibleLabel={`Pack summary: ${summaryText}`}
-            maxFontSize={Math.round(config.fontSize * 0.7)}
-            fontFamily={panelFontFamily}
+            text={pageLabels[config.page]}
+            accessibleLabel={`Battery page: ${pageLabels[config.page]}`}
+            color="#78d1d6"
+            maxFontSize={panelSubtitleFontSize(config.fontSize)}
+            fontFamily={fontFamily}
+            noWrap
+            align="left"
+            uppercase={false}
           />
         </div>
+        <div title={firmwareDetail} style={{ flex: "1 1 0", minWidth: 0 }}>
+          <FitText
+            text={firmwareLabel}
+            accessibleLabel={`BMS ${firmwareLabel}: ${firmwareDetail}`}
+            color="#78d1d6"
+            maxFontSize={panelSubtitleFontSize(config.fontSize)}
+            fontFamily={fontFamily}
+            noWrap
+            align="right"
+          />
+        </div>
+      </div>
+      {operations.pending || operations.message ? (
+        <div
+          role="status"
+          aria-label="BMS service feedback"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+            flex: "0 0 24px",
+            padding: "0 4px",
+            minHeight: 0,
+            overflow: "auto",
+            fontSize: panelFeedbackFontSize(config.fontSize),
+          }}
+        >
+          <span
+            title={
+              operations.pending
+                ? operations.progress
+                : operations.message
+                  ? `${operations.message.target}\n${operations.message.detail}`
+                  : undefined
+            }
+            style={{
+              overflowWrap: "anywhere",
+              color:
+                operations.message?.label === "UPLOADED"
+                  ? COLOR_OK
+                  : operations.pending
+                    ? "#78d1d6"
+                    : operations.message?.label === "READ FAILED"
+                      ? "#ffbf00"
+                      : COLOR_WARN,
+            }}
+          >
+            {operations.message?.simulated === true && !config.manualMode && !operations.pending
+              ? "DEV "
+              : ""}
+            {batteryOperationText(operations).toUpperCase()}
+          </span>
+          {operations.pending && !operations.reading ? (
+            <button
+              aria-label="Stop remaining BMS requests"
+              title="Stop remaining requests"
+              onClick={operations.stopRemaining}
+              style={{ ...batteryControlStyle, width: "24px", flexShrink: 0, padding: 0 }}
+            >
+              {"\u00d7"}
+            </button>
+          ) : undefined}
+        </div>
       ) : undefined}
+      {config.page === "live" ? (
+        <div
+          style={{
+            flex: "1 1 0",
+            minHeight: 0,
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
+            overflow: "auto",
+          }}
+        >
+          <div style={{ flex: "1 0 140px", minHeight: "140px", overflowX: "auto" }}>
+            <section
+              aria-label="Cell voltages"
+              style={{
+                display: "grid",
+                gridTemplateColumns: `repeat(${CELL_COUNT}, minmax(0, 1fr))`,
+                columnGap: "8px",
+                height: "100%",
+                minWidth: "380px",
+              }}
+            >
+              {readings.map((voltage, index) => (
+                <article
+                  key={index}
+                  aria-label={`Cell ${index + 1}: ${voltage == undefined ? "no data" : `${voltage.toFixed(2)} volts`}`}
+                  style={{
+                    minWidth: 0,
+                    minHeight: 0,
+                    padding: "4px",
+                    border: `1px solid ${cellColor(voltage, config)}`,
+                    borderRadius: "4px",
+                    background: "#1d2427",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "4px",
+                  }}
+                >
+                  <div style={{ flex: "0 0 24px", minHeight: 0 }}>
+                    <FitText
+                      text={voltage == undefined ? "--" : voltage.toFixed(2)}
+                      accessibleLabel={`Cell ${index + 1} voltage`}
+                      maxFontSize={config.fontSize * 0.7}
+                      minFontSize={8}
+                      fontFamily={numberFontFamily}
+                    />
+                  </div>
+                  <div
+                    style={{
+                      flex: "1 1 0",
+                      minHeight: "20px",
+                      background: TRACK_COLOR,
+                      borderRadius: "2px",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "flex-end",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: `${fillPercent(voltage, config)}%`,
+                        background: cellColor(voltage, config),
+                        transition: "height 120ms linear, background 120ms linear",
+                      }}
+                    />
+                  </div>
+                  <div style={{ flex: "0 0 20px", minHeight: 0 }}>
+                    <FitText
+                      text={String(index + 1)}
+                      accessibleLabel={`Cell ${index + 1}`}
+                      maxFontSize={config.fontSize * 0.6}
+                      minFontSize={8}
+                      fontFamily={fontFamily}
+                    />
+                  </div>
+                </article>
+              ))}
+            </section>
+          </div>
+          <section
+            aria-label="Pack current bar"
+            data-charge-limit={chargeScale}
+            data-discharge-limit={dischargeScale}
+            style={{
+              padding: "4px",
+              background: "#1d2427",
+              borderRadius: "4px",
+              flex: "0 0 auto",
+              fontSize,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", gap: "4px" }}>
+              <small>
+                {dischargeScale != undefined && dischargeScale > 0
+                  ? `${-Math.round(dischargeScale)} A`
+                  : "--"}
+              </small>
+              <small style={{ color: "#78d1d6" }}>Pack Current</small>
+              <small>
+                {chargeScale != undefined && chargeScale > 0
+                  ? `${Math.round(chargeScale)} A`
+                  : "--"}
+              </small>
+            </div>
+            <div
+              style={{
+                height: "16px",
+                background: TRACK_COLOR,
+                position: "relative",
+                borderRadius: "2px",
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  height: "100%",
+                  left: `${current != undefined && current < 0 ? 50 - currentWidth : 50}%`,
+                  width: `${currentWidth}%`,
+                  background: current != undefined && current < 0 ? COLOR_WARN : "#78d1d6",
+                  transition: "width 120ms linear, left 120ms linear",
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  left: "50%",
+                  height: "100%",
+                  width: "3px",
+                  transform: "translateX(-50%)",
+                  background: "#fff",
+                }}
+              />
+            </div>
+          </section>
+          <BatteryLiveReadouts
+            telemetry={displayedTelemetry}
+            diagnostics={displayedDiagnostics}
+            fontSize={fontSize}
+            fontFamily={fontFamily}
+            numberFontFamily={numberFontFamily}
+            temperatureUnit={config.temperatureUnit}
+            onToggleTemperatureUnit={toggleTemperatureUnit}
+          />
+          {!config.manualMode && (telemetry === "invalid" || diagnostics === "invalid") ? (
+            <small role="alert" style={{ color: COLOR_WARN }}>
+              Invalid battery data
+            </small>
+          ) : undefined}
+        </div>
+      ) : config.page === "settings" ? (
+        <BatterySettingsView
+          operations={operations}
+          serviceAvailable={serviceAvailable}
+          fontSize={fontSize}
+          fontFamily={fontFamily}
+        />
+      ) : (
+        <BatteryEventsView
+          operations={operations}
+          serviceAvailable={serviceAvailable}
+          fontSize={fontSize}
+          fontFamily={fontFamily}
+          numberFontFamily={numberFontFamily}
+          temperatureUnit={config.temperatureUnit}
+          onToggleTemperatureUnit={toggleTemperatureUnit}
+        />
+      )}
     </main>
   );
 }
@@ -695,7 +957,6 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
 export function initBatteryPanel(context: PanelExtensionContext): () => void {
   const root = createRoot(context.panelElement);
   root.render(<BatteryPanel context={context} />);
-
   return () => {
     root.unmount();
   };

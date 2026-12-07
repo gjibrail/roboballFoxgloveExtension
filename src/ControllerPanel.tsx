@@ -3,6 +3,7 @@ import { ReactElement, useCallback, useEffect, useLayoutEffect, useState } from 
 import { createRoot } from "react-dom/client";
 
 import { DevModeRibbon, FitText, parseMessagePath } from "./ESTOPPanel";
+import { useBundledFont } from "./bundledFonts";
 
 type IndicatorKey = "controller" | "controllerCue" | "autonomyCue" | "autonomyExecute" | "platform";
 // Either an uppercase value from the topic, or a lowercase sentinel: waiting, invalid, unconfigured.
@@ -13,7 +14,6 @@ type PanelConfig = {
   platformCommandTopic: string;
   manual: Record<IndicatorKey, string>;
   options: Record<IndicatorKey, OptionConfig[]>;
-  useNasalization: boolean;
   showTitles: boolean;
   fontSize: number;
   manualMode: boolean;
@@ -207,7 +207,6 @@ function initialConfig(initialState: Partial<PanelConfig> | undefined): PanelCon
     options: Object.fromEntries(
       indicatorKeys.map((key) => [key, mergeOptions(saved.options?.[key], key)]),
     ) as Record<IndicatorKey, OptionConfig[]>,
-    useNasalization: saved.useNasalization ?? true,
     showTitles: saved.showTitles ?? true,
     fontSize: saved.fontSize ?? 26,
     manualMode: saved.manualMode ?? false,
@@ -287,10 +286,7 @@ function ControllerPanel({ context }: { context: PanelExtensionContext }): React
       setConfig((current) => ({ ...current, topics: { ...current.topics, [key]: value } }));
     } else if (group === "developer" && isIndicatorKey(key) && typeof value === "string") {
       setConfig((current) => ({ ...current, manual: { ...current.manual, [key]: value } }));
-    } else if (
-      typeof value === "boolean" &&
-      ["useNasalization", "showTitles", "manualMode"].includes(key)
-    ) {
+    } else if (typeof value === "boolean" && ["showTitles", "manualMode"].includes(key)) {
       setConfig((current) => ({ ...current, [key]: value }));
     } else if (key === "fontSize" && typeof value === "number" && Number.isInteger(value)) {
       setConfig((current) => ({ ...current, fontSize: value }));
@@ -359,12 +355,6 @@ function ControllerPanel({ context }: { context: PanelExtensionContext }): React
         appearance: {
           label: "Appearance",
           fields: {
-            useNasalization: {
-              label: "Use Nasalization Font",
-              input: "boolean",
-              value: config.useNasalization,
-              help: "Uses the Nasalization font when installed; otherwise falls back to monospace.",
-            },
             showTitles: {
               label: "Show Titles",
               input: "boolean",
@@ -522,9 +512,7 @@ function ControllerPanel({ context }: { context: PanelExtensionContext }): React
     context.watch("currentFrame");
   }, [config.topics, context]);
 
-  const panelFontFamily = config.useNasalization
-    ? '"Nasalization", "Cascadia Code", "IBM Plex Mono", monospace'
-    : '"Cascadia Code", "IBM Plex Mono", monospace';
+  const panelFontFamily = useBundledFont(context.panelElement.ownerDocument, "label");
 
   const platformOptions = config.options.platform.filter((option) => option.name.trim() !== "");
   const currentPlatform = config.manualMode ? config.manual.platform : platformFeedback.value;

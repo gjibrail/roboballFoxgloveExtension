@@ -41,7 +41,7 @@
   Choices are saved and also available under Measurements in panel settings.
   Focused values, graph history, live values, and graph bounds use the selected
   units; recorded telemetry stays in rev, rps, and Celsius.
-  Labels retain the selected font. Measurement readouts and quick graphs use a
+  Labels use the bundled Nasalization font. Measurement readouts and quick graphs use a
   300 ms moving average. For an
   active MISSING ESTIMATE error or a reported MISSING ESTIMATE disarm, a yellow
   detail line displays the historical last-disarm detail when available; hover for
@@ -84,6 +84,11 @@
   hardware, ROS-node revision, and robot conditions before using controls; see the
   handoff for limitations.
 
+The extension bundles Nasalization for panel text and Nasalization MonoNumeric for
+ODRIVE and BATTERY measurement values and BMS event times. No font installation or
+font selection is needed. Panels fall back to a monospace font if loading fails;
+font size remains configurable.
+
 Each panel has manual developer settings, indicated by a yellow DEV ribbon. See
 [HANDOFF.md](./HANDOFF.md) for configuration, topic and hardware assumptions,
 validation status, version history, and machine transfer instructions.
@@ -95,6 +100,9 @@ Install locked dependencies from the project root:
 ```powershell
 npm ci
 ```
+
+The bundled font source files are in [assets/fonts](./assets/fonts); the local
+BMS protocol reference is in [docs/reference](./docs/reference).
 
 Validate changes with:
 

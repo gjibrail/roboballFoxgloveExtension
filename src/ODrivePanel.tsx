@@ -19,6 +19,7 @@ import {
 } from "./ESTOPPanel";
 import { ODriveChart } from "./ODriveChart";
 import { ConfigurationReadDisplay, ODriveControls } from "./ODriveControls";
+import { useBundledFont } from "./bundledFonts";
 import {
   FaultHistory,
   FaultRow,
@@ -44,12 +45,14 @@ import {
   smoothMeasurements,
 } from "./odriveMeasurements";
 import {
-  ODRIVE_NUMBER_FONT_FAMILY,
+  MEASUREMENT_SECONDARY_COLOR,
   PositionUnit,
   TemperatureUnit,
   VelocityUnit,
   formatMeasurementNumber,
+  measurementBaseFontSize,
   measurementUnitConversion,
+  panelSubtitleFontSize,
 } from "./odriveNumber";
 import {
   SimulatedConfiguration,
@@ -78,7 +81,6 @@ type PanelConfig = {
   manualDetails: Record<DriveKey, number>;
   indexCheckEnabled: Record<DriveKey, boolean>;
   manualIndexFound: Record<DriveKey, boolean>;
-  useNasalization: boolean;
   fontSize: number;
   velocityUnit: VelocityUnit;
   positionUnit: PositionUnit;
@@ -204,16 +206,6 @@ const measurementGroups: Record<
     },
   ],
 };
-const measurementDefinitions = Object.values(measurementGroups).flatMap((groups) =>
-  groups.flatMap((group) => group.rows),
-);
-// Reserve numeric width for signs and exponents independently of live values.
-const measurementSizingText = [
-  measurementDefinitions.map((row) => `${row.label}:`),
-  ["-8.88e+8", "INVALID"],
-  [...new Set([...measurementDefinitions.map((row) => row.unit), "rpm", "rad", "deg", "\u00b0F"])],
-];
-
 function measurementUnitSetting(field: string | undefined): UnitSetting | undefined {
   switch (field) {
     case "pos_estimate":
@@ -337,7 +329,6 @@ function initialConfig(initialState: unknown): PanelConfig {
       roll1: saved.manualIndexFound?.roll1 ?? false,
       roll2: saved.manualIndexFound?.roll2 ?? false,
     },
-    useNasalization: saved.useNasalization ?? true,
     fontSize: saved.fontSize ?? 26,
     velocityUnit: saved.velocityUnit === "rpm" ? "rpm" : "rps",
     positionUnit:
@@ -807,13 +798,6 @@ function IndexStatusProbe({
 
 function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElement {
   const [config, setConfig] = useState<PanelConfig>(() => initialConfig(context.initialState));
-  const panelRef = useRef<HTMLElement>(null);
-  const measurementSizingRef = useRef<HTMLDivElement>(null);
-  const measurementRowsRef = useRef(new Set<Element>());
-  const measurementObserverRef = useRef<ResizeObserver>();
-  const [measurementFontSize, setMeasurementFontSize] = useState(() =>
-    Math.round(config.fontSize * 0.75),
-  );
   const cycleMeasurementUnit = useCallback((setting: UnitSetting) => {
     setConfig((current) => {
       switch (setting) {
@@ -1096,10 +1080,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       setConfig((current) => ({ ...current, positionUnit: value }));
     } else if (key === "temperatureUnit" && (value === "\u00b0C" || value === "\u00b0F")) {
       setConfig((current) => ({ ...current, temperatureUnit: value }));
-    } else if (
-      (key === "manualMode" || key === "simulate" || key === "useNasalization") &&
-      typeof value === "boolean"
-    ) {
+    } else if ((key === "manualMode" || key === "simulate") && typeof value === "boolean") {
       setConfig((current) => ({ ...current, [key]: value }));
     } else if (
       key === "fontSize" &&
@@ -1196,12 +1177,6 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
         appearance: {
           label: "Appearance",
           fields: {
-            useNasalization: {
-              label: "Use Nasalization Font",
-              input: "boolean",
-              value: config.useNasalization,
-              help: "Uses Nasalization when installed; otherwise falls back to monospace.",
-            },
             fontSize: {
               label: "Panel Font Size",
               input: "number",
@@ -1553,10 +1528,9 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
     };
   }, [config.manualMode, config.simulate]);
 
-  const fontFamily = config.useNasalization
-    ? '"Nasalization", "Cascadia Code", "IBM Plex Mono", monospace'
-    : '"Cascadia Code", "IBM Plex Mono", monospace';
-  const maxMeasurementFontSize = Math.round(config.fontSize * 0.75);
+  const fontFamily = useBundledFont(context.panelElement.ownerDocument, "label");
+  const numberFontFamily = useBundledFont(context.panelElement.ownerDocument, "numeric");
+  const measurementFontSize = measurementBaseFontSize(config.fontSize);
   const unitActions: Record<UnitSetting, { label: string; onClick: () => void }> = {
     velocityUnit: {
       label: `Velocity units: ${config.velocityUnit}. Switch all drives to ${config.velocityUnit === "rps" ? "rpm" : "rps"}`,
@@ -1577,86 +1551,6 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       },
     },
   };
-  const fitMeasurements = useCallback(() => {
-    const sizing = measurementSizingRef.current;
-    if (!sizing) {
-      return;
-    }
-    const dimensions = Array.from(sizing.children, (column) =>
-      Array.from(column.children, (text) => text.getBoundingClientRect()),
-    );
-    let size = maxMeasurementFontSize;
-    for (const row of measurementRowsRef.current) {
-      const bounds = row.getBoundingClientRect();
-      if (bounds.width === 0 || bounds.height === 0) {
-        continue;
-      }
-      const widths = getComputedStyle(row).gridTemplateColumns.split(" ").map(Number.parseFloat);
-      dimensions.forEach((column, index) => {
-        for (const text of column) {
-          if (text.width > 0) {
-            size = Math.min(
-              size,
-              Math.floor((maxMeasurementFontSize * widths[index]!) / text.width),
-            );
-          }
-          if (text.height > 0) {
-            size = Math.min(
-              size,
-              Math.floor((maxMeasurementFontSize * bounds.height) / text.height),
-            );
-          }
-        }
-      });
-    }
-    setMeasurementFontSize(Math.max(Math.min(10, maxMeasurementFontSize), size));
-  }, [maxMeasurementFontSize]);
-  useLayoutEffect(() => {
-    const sizing = measurementSizingRef.current;
-    if (!sizing) {
-      return;
-    }
-    const observer = new ResizeObserver(fitMeasurements);
-    measurementObserverRef.current = observer;
-    for (const row of measurementRowsRef.current) {
-      observer.observe(row);
-    }
-    for (const column of Array.from(sizing.children)) {
-      for (const text of Array.from(column.children)) {
-        observer.observe(text);
-      }
-    }
-    fitMeasurements();
-    return () => {
-      observer.disconnect();
-      measurementObserverRef.current = undefined;
-    };
-  }, [fitMeasurements, fontFamily]);
-  useLayoutEffect(() => {
-    const panel = panelRef.current;
-    const observer = measurementObserverRef.current;
-    if (!panel || !observer) {
-      return;
-    }
-    const rows = new Set(Array.from(panel.querySelectorAll("[data-odrive-measurement-row]")));
-    let changed = false;
-    for (const row of measurementRowsRef.current) {
-      if (!rows.has(row)) {
-        observer.unobserve(row);
-        changed = true;
-      }
-    }
-    for (const row of rows) {
-      if (!measurementRowsRef.current.has(row)) {
-        observer.observe(row);
-        changed = true;
-      }
-    }
-    measurementRowsRef.current = rows;
-    if (changed) {
-      fitMeasurements();
-    }
-  });
   const rawDisplayedStatuses = useMemo<Record<StatusPage, Status>[]>(
     () =>
       driveKeys.map((key, index) => {
@@ -1812,7 +1706,6 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
 
   return (
     <main
-      ref={panelRef}
       style={{
         boxSizing: "border-box",
         width: "100%",
@@ -1826,34 +1719,6 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       }}
     >
       {config.manualMode ? <DevModeRibbon /> : undefined}
-      <div
-        ref={measurementSizingRef}
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          inset: 0,
-          overflow: "hidden",
-          visibility: "hidden",
-          pointerEvents: "none",
-          whiteSpace: "nowrap",
-          fontSize: maxMeasurementFontSize,
-          fontWeight: 700,
-          lineHeight: 1.2,
-        }}
-      >
-        {measurementSizingText.map((column, index) => (
-          <div
-            key={index}
-            style={{ fontFamily: index === 1 ? ODRIVE_NUMBER_FONT_FAMILY : fontFamily }}
-          >
-            {column.map((text) => (
-              <span key={text} style={{ display: "inline-block" }}>
-                {text}
-              </span>
-            ))}
-          </div>
-        ))}
-      </div>
       <div
         style={{
           display: "grid",
@@ -2153,7 +2018,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                     }
                     accessibleLabel={`${driveTitles[key]} ${page === "controller" ? "controller status" : page === "odrive" ? "ODrive status" : "controls"}`}
                     color="#78d1d6"
-                    maxFontSize={Math.round(config.fontSize * 0.45)}
+                    maxFontSize={panelSubtitleFontSize(config.fontSize)}
                     fontFamily={fontFamily}
                     noWrap
                     align="left"
@@ -2167,7 +2032,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                     text={firmware?.label ?? "FW ..."}
                     accessibleLabel={`${driveTitles[key]} ${firmware?.detail ?? "Firmware not yet queried."}`}
                     color="#78d1d6"
-                    maxFontSize={Math.round(config.fontSize * 0.45)}
+                    maxFontSize={panelSubtitleFontSize(config.fontSize)}
                     fontFamily={fontFamily}
                     noWrap
                     align="right"
@@ -2470,6 +2335,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                               unit={focusedUnit}
                               value={focusedValue}
                               fontFamily={fontFamily}
+                              numberFontFamily={numberFontFamily}
                               fontSize={config.fontSize}
                               label={`${driveTitles[key]} ${focusedTitle}`}
                               onClose={restoreReadouts}
@@ -2515,7 +2381,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                   accessibleLabel={`${driveTitles[key]}: ${focusedTitle} ${focusedValue}`}
                                   maxFontSize={Math.round(config.fontSize * 2.7)}
                                   minFontSize={8}
-                                  fontFamily={ODRIVE_NUMBER_FONT_FAMILY}
+                                  fontFamily={numberFontFamily}
                                   noWrap
                                   uppercase={false}
                                 />
@@ -2547,7 +2413,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                   <FitText
                                     text={focusedUnit}
                                     accessibleLabel={`${focusedUnit} units`}
-                                    color="#a8c3c6"
+                                    color={MEASUREMENT_SECONDARY_COLOR}
                                     maxFontSize={Math.round(config.fontSize * 0.8)}
                                     fontFamily={fontFamily}
                                     noWrap
@@ -2673,9 +2539,8 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                   <FitText
                                     text={`${row.label}:`}
                                     accessibleLabel={row.label}
-                                    color="#a8c3c6"
+                                    color={MEASUREMENT_SECONDARY_COLOR}
                                     maxFontSize={measurementFontSize}
-                                    minFontSize={measurementFontSize}
                                     fontFamily={fontFamily}
                                     noWrap
                                     align="left"
@@ -2714,8 +2579,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                       announce={false}
                                       accessibleLabel={accessibleLabel}
                                       maxFontSize={measurementFontSize}
-                                      minFontSize={measurementFontSize}
-                                      fontFamily={ODRIVE_NUMBER_FONT_FAMILY}
+                                      fontFamily={numberFontFamily}
                                       noWrap
                                       align="right"
                                       uppercase={false}
@@ -2726,8 +2590,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                     text={row.value}
                                     accessibleLabel={accessibleLabel}
                                     maxFontSize={measurementFontSize}
-                                    minFontSize={measurementFontSize}
-                                    fontFamily={ODRIVE_NUMBER_FONT_FAMILY}
+                                    fontFamily={numberFontFamily}
                                     noWrap
                                     align="right"
                                     uppercase={false}
@@ -2750,9 +2613,8 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                   <FitText
                                     text={row.unit ?? ""}
                                     accessibleLabel={`${row.unit ?? ""} units`}
-                                    color="#a8c3c6"
+                                    color={MEASUREMENT_SECONDARY_COLOR}
                                     maxFontSize={measurementFontSize}
-                                    minFontSize={measurementFontSize}
                                     fontFamily={fontFamily}
                                     noWrap
                                     align="left"

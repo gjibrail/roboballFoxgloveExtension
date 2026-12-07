@@ -2,11 +2,7 @@ import { ReactElement } from "react";
 
 import { FitText } from "./ESTOPPanel";
 import { GraphSample, graphGeometry } from "./odriveGraph";
-import {
-  ODRIVE_NUMBER_FONT_FAMILY,
-  formatMeasurementNumber,
-  measurementUnitConversion,
-} from "./odriveNumber";
+import { formatMeasurementNumber, measurementUnitConversion } from "./odriveNumber";
 
 export function ODriveChart({
   samples,
@@ -15,6 +11,7 @@ export function ODriveChart({
   unit,
   value,
   fontFamily,
+  numberFontFamily,
   fontSize,
   label,
   onClose,
@@ -27,6 +24,7 @@ export function ODriveChart({
   unit?: string;
   value: string;
   fontFamily: string;
+  numberFontFamily: string;
   fontSize: number;
   label: string;
   onClose: () => void;
@@ -133,7 +131,7 @@ export function ODriveChart({
               accessibleLabel={bound === "max" ? "Maximum" : "Minimum"}
               maxFontSize={smallFont}
               minFontSize={7}
-              fontFamily={ODRIVE_NUMBER_FONT_FAMILY}
+              fontFamily={numberFontFamily}
               announce={false}
               align="left"
               noWrap
@@ -156,7 +154,7 @@ export function ODriveChart({
               accessibleLabel="Zero"
               maxFontSize={smallFont}
               minFontSize={7}
-              fontFamily={ODRIVE_NUMBER_FONT_FAMILY}
+              fontFamily={numberFontFamily}
               announce={false}
               align="left"
               noWrap
@@ -179,7 +177,7 @@ export function ODriveChart({
             color="#00ff00"
             maxFontSize={smallFont}
             minFontSize={7}
-            fontFamily={ODRIVE_NUMBER_FONT_FAMILY}
+            fontFamily={numberFontFamily}
             announce={false}
             align="right"
             noWrap

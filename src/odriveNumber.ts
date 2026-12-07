@@ -6,7 +6,20 @@ function compactMantissa(value: string): string {
   return value.includes(".") ? value.replace(/0+$/, "").replace(/\.$/, "") : value;
 }
 
-export const ODRIVE_NUMBER_FONT_FAMILY = '"Cascadia Code", "IBM Plex Mono", monospace';
+export const MEASUREMENT_SECONDARY_COLOR = "#a8c3c6";
+
+export function measurementBaseFontSize(panelFontSize: number): number {
+  return Math.max(12, panelFontSize * 0.6);
+}
+
+export function panelSubtitleFontSize(panelFontSize: number): number {
+  return Math.round(panelFontSize * 0.45);
+}
+
+export function panelFeedbackFontSize(panelFontSize: number): number {
+  return Math.max(11, Math.min(16, panelFontSize * 0.55));
+}
+
 export type VelocityUnit = "rps" | "rpm";
 export type PositionUnit = "rev" | "rad" | "deg";
 export type TemperatureUnit = "\u00b0C" | "\u00b0F";
