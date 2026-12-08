@@ -67,7 +67,7 @@ export function batteryStateAppearance(status?: string): {
     case "fully charged":
       return { banner: "#146b32", text: "#00c853", bannerText: "#fff" };
     case "discharging":
-      return { banner: "#b58900", text: "#ffbf00", bannerText: "#fff" };
+      return { banner: "#ffbf00", text: "#ffbf00", bannerText: "#fff" };
     case "fault":
       return { banner: "#c62828", text: "#ff5252", bannerText: "#fff" };
     case undefined:
@@ -447,7 +447,7 @@ export function BatteryLiveReadouts({
       title: "Status",
       readings: [
         {
-          name: "Current State",
+          name: "State",
           value: telemetry?.status,
           invalid: invalid("status"),
           color: batteryStateAppearance(invalid("status") ? undefined : telemetry?.status).text,
@@ -467,13 +467,13 @@ export function BatteryLiveReadouts({
           invalid: invalid("soc"),
         },
         {
-          name: "Pack Voltage",
+          name: "Voltage",
           value: telemetry?.packVoltage,
           unit: "V",
           invalid: invalid("pack_voltage"),
         },
         {
-          name: "Pack Current",
+          name: "Current",
           value: telemetry?.packCurrent,
           unit: "A",
           invalid: invalid("pack_current"),
@@ -496,7 +496,7 @@ export function BatteryLiveReadouts({
           invalid: invalid("max_cell_voltage"),
         },
         {
-          name: "Onboard Temp",
+          name: "BMS Temp",
           value: telemetry?.bmsTemp,
           unit: "C",
           invalid: invalid("bms_temp"),

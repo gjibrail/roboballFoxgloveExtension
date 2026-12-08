@@ -577,6 +577,8 @@ function ControllerPanel({ context }: { context: PanelExtensionContext }): React
     const platformOption = key === "platform" ? platformOptions[platformIndex] : undefined;
     const color = platformOption?.color ?? indicatorColor(config.options[key], status);
     const text = platformOption?.name ?? indicatorText(config.options[key], status);
+    const publishingUnavailable =
+      key === "platform" && !config.manualMode && commandError === "Publishing unavailable";
     const platformDisabled =
       platformOptions.length === 0 ||
       (!config.manualMode &&
@@ -660,15 +662,20 @@ function ControllerPanel({ context }: { context: PanelExtensionContext }): React
                   />
                 </div>
               ) : undefined}
-              <div style={{ width: "100%", flex: "2 1 0", minHeight: 0 }}>
+              <div
+                title={publishingUnavailable ? commandError : undefined}
+                style={{ width: "100%", flex: "2 1 0", minHeight: 0 }}
+              >
                 <FitText
                   text={text}
-                  accessibleLabel={`${indicatorTitles[key].toUpperCase()}: ${text}`}
+                  accessibleLabel={`${indicatorTitles[key].toUpperCase()}: ${text}${publishingUnavailable ? ", publishing unavailable" : ""}`}
                   maxFontSize={config.fontSize}
                   fontFamily={panelFontFamily}
+                  color={publishingUnavailable ? "#ffbf00" : undefined}
                 />
               </div>
-              {platformOptions.length === 0 || (commandError && !config.manualMode) ? (
+              {platformOptions.length === 0 ||
+              (commandError && !config.manualMode && !publishingUnavailable) ? (
                 <div
                   role="alert"
                   style={{ fontSize: "10px", overflow: "hidden", textAlign: "center" }}

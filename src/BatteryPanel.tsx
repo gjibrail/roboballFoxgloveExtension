@@ -607,7 +607,7 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
     }));
   };
   const firmwareLabel = config.manualMode
-    ? "FW DEV"
+    ? "FW Dev"
     : operations.firmwareError != undefined
       ? "FW ERR"
       : operations.firmware
@@ -642,8 +642,9 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
         aria-label="Battery pages"
         style={{
           display: "flex",
-          flex: "0 0 10%",
-          minHeight: "24px",
+          flex: "0 0 max(25.3px, calc(5.5% - 1.54px))",
+          marginTop: "5px",
+          minHeight: 0,
           background: stateAppearance.banner,
           borderRadius: "4px",
           color: stateAppearance.bannerText,
@@ -725,6 +726,7 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
             fontFamily={fontFamily}
             noWrap
             align="right"
+            uppercase={false}
           />
         </div>
       </div>
@@ -901,7 +903,7 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
                   height: "100%",
                   left: `${current != undefined && current < 0 ? 50 - currentWidth : 50}%`,
                   width: `${currentWidth}%`,
-                  background: current != undefined && current < 0 ? COLOR_WARN : "#78d1d6",
+                  background: current != undefined && current < 0 ? "#ffbf00" : "#78d1d6",
                   transition: "width 120ms linear, left 120ms linear",
                 }}
               />

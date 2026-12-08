@@ -1,10 +1,289 @@
 # RAD RoboBall Extension: project handoff
 
-Last updated: 2026-12-07. This document is a handoff, not a substitute for checking
+Last updated: 2026-12-08. This document is a handoff, not a substitute for checking
 the current source, `package.json`, and Foxglove layout. Update it when behavior,
 assumptions, the build process, or project status changes.
 
 ## End-of-session status
+
+Version 0.0.143 removes the normal-view command tick and matches both circular
+needle widths and the pivot diameter to the number-box stroke, keeping rounded
+needle tips aligned with the ring's inner edge. CMD mode and tracking shading
+remain available. Lint, TypeScript, and 27 focused MFD tests passed. Packaging
+installed 0.0.143 and reported refreshing Foxglove; native rendering and live-robot
+values remain unverified. Archive, installed, and workspace bundle SHA-256:
+`b6abee96d9ab09c90f054911f9b800595acb9f845d999f057613643bf1776f10`.
+
+Version 0.0.142 bottom-aligns CMD and TRUE labels above the box, increases bar
+label clearance, and centers the command marker at both clamped endpoints.
+The existing circular-box stroke center was verified at the needle pivot.
+Lint, TypeScript, and 27 focused MFD tests passed. Mocked browser checks measured
+these alignments and clearances across split, wide, and focused views. Packaging
+installed 0.0.142 and reported refreshing Foxglove; native Foxglove and live-robot
+values remain unverified. Archive, installed, and workspace bundle SHA-256:
+`5d121ce7e562ee39ecd534160d55c98a883bd1e41e3721e683fc7f1f40dbbf08`.
+
+Version 0.0.141 restores a white pivot, draws the tick-width magenta command
+marker above the ring and other artwork, aligns rounded needle tips to the
+ring's inner edge, brightens TRUE, matches the wide-layout column gaps, and
+centers focused circular gauges vertically. Lint, TypeScript, and 27 focused
+MFD tests passed. Mocked browser checks measured gaps, centering, unit stability,
+and bar interactions across multiple sizes. Packaging installed 0.0.141 and
+reported refreshing Foxglove; native Foxglove and live-robot values remain
+unverified. Archive, installed, and workspace bundle SHA-256:
+`5108b01aaab60d6c4e597cfb049b27fc7903c297f028154188eb20c73ec56735`.
+
+Version 0.0.140 puts the magenta pivot under the measured needle, makes the
+command marker follow the ring thickness, changes TRUE to cyan, reserves fixed
+endpoint space for split-view focused dials, and centers focused bars by title
+and number box. Lint, TypeScript, and 27 focused MFD tests passed. Mocked browser
+checks covered focused layouts at five sizes, signed three-digit endpoints,
+unit stability, and marker layering; a very narrow full-section focused dial
+can still clip an endpoint, since its sizing was left unchanged. Packaging
+installed 0.0.140 and reported refreshing Foxglove; native Foxglove and live-robot
+values remain unverified. Archive, installed, and workspace bundle SHA-256:
+`74c3cec384dd322ce48a9ca962aea0e87e8fb185e205994a6072ae49ee743948`.
+
+Version 0.0.139 keeps the magenta command needle below the white measured needle
+and centers gauge geometry independently of unit and endpoint text. Lint,
+TypeScript, and 26 focused MFD tests passed. Mocked full-panel browser checks
+confirmed unit changes leave geometry unchanged across split, wide, and focused
+views at three sizes; wide-layout alignment and normal click targets were checked.
+Packaging installed 0.0.139 and reported refreshing Foxglove; native Foxglove
+and live-robot values remain unverified. Archive, installed, and workspace
+bundle SHA-256:
+`f1260977255a9082ac1d639aec156ade69e987409e8b3309164db23725a1b831`.
+
+Version 0.0.138 restores gauge size by fitting actual endpoint labels, draws
+needles above readouts, brightens CMD shading, and moves true pressure to a
+per-slot number-box mode while preserving saved true-pressure slots. Lint,
+TypeScript, and 39 focused MFD tests passed. Mocked full-panel browser checks
+measured sizing, alignment, centering, long endpoints and mode interactions.
+Packaging installed 0.0.138 and reported refreshing Foxglove; native Foxglove
+and live-robot values remain unverified. Archive, installed, and workspace
+bundle SHA-256:
+`62b7970461cbb3c89643a0fbdfa477bd0858b815346b9d9b7c0dc3241dc6ded7`.
+
+Version 0.0.137 aligns bar titles, centers the expanded gauge artwork, reserves
+unstretched endpoint-label space, rounds alternative-unit scales outward, and
+uses an opaque darker CMD sector and magenta pivot. Lint, TypeScript, and 37
+focused MFD tests passed. Mocked browser checks measured alignment, centering,
+and endpoint containment at multiple sizes with the bundled numeric font.
+Packaging installed 0.0.137 and reported refreshing Foxglove; native Foxglove
+and live-robot values remain unverified. Archive, installed, and workspace
+bundle SHA-256:
+`b03623645dfe6f51c1b19dcfa5f98a9f4be25bfd69dc63bd9d319aece15d2b83`.
+
+Version 0.0.136 aligns the bar outlines and maximum labels with the circular
+gauges in the wide expanded layout, displays a magenta command needle and
+tracking difference in CMD mode, and omits decimals for three-digit angles.
+Lint, TypeScript, and 33 focused MFD tests passed. Mocked browser checks measured
+alignment and containment at six sizes, including resizing and CMD toggling.
+Packaging installed 0.0.136 and reported refreshing Foxglove; native Foxglove
+and live-robot values remain unverified. Archive, installed, and workspace
+bundle SHA-256:
+`f2e555f7be6aea4c35b0ab9f88e935ad11966321050bdc0cc73f868ac7ba3ef0`.
+
+Version 0.0.135 aligns wide-layout bar bottoms with circular rings, adds animated
+leading angle commands, saved degree/radian switching, and a magenta CMD label.
+Lint, TypeScript, and 32 focused MFD tests passed. Mocked browser checks measured
+top and bottom alignment at five wide sizes and exercised units, command labels,
+simulation and individual focus. Packaging installed 0.0.135 and reported
+refreshing Foxglove; native Foxglove and live-robot values remain unverified.
+Archive, installed, and workspace bundle SHA-256:
+`4e704ce9705dc5c3dbab866c72b22a62a63eb8da24ee62fc9ec450f6a31cd2c9`.
+
+Version 0.0.134 adds six independently saved circular-gauge positions, per-slot
+mode switching and focus, and selectable magenta command readouts with hysteresis.
+Wide expanded gauge titles align by row; unsupported Control Platform publishing
+colors its value yellow. Lint, TypeScript, and 29 focused MFD tests passed. Mocked
+browser checks measured title alignment, font matching and bar containment at five
+wide sizes and exercised slots, command selection, focus and Controller feedback.
+Packaging installed 0.0.134 and reported refreshing Foxglove; native Foxglove and
+live-robot values remain unverified. Archive, installed, and workspace bundle SHA-256:
+`2a5e01a8d0edf0598733005a579c0e4e31929f5588d5ccde5dc8fae95ffac764`.
+
+Version 0.0.133 adds numeric readout hysteresis, measured and commanded robot-state
+angles, a magenta command tick, linear-speed conversion, and a larger wide expanded
+gauge layout. Legacy ODrive angle paths and the direct degree override are retired.
+Lint, TypeScript, and 28 focused MFD tests passed. Mocked browser checks measured
+all gauge sizes and title matching at five layouts and exercised smoothing,
+controls, and the command tick. Packaging installed 0.0.133 and reported refreshing
+Foxglove; native Foxglove and live-robot values remain unverified. Archive,
+installed, and workspace bundle SHA-256:
+`7927fa0e8fbd4aec5da85a27a203d4c8bb811fa6e9ca4e35c47940da3a56d16d`.
+
+Version 0.0.132 removes below-range indications and the redundant page, unit,
+and gauge-mode settings; panel controls and saved choices remain available.
+Lint, TypeScript, and 16 focused tests passed. Packaging installed 0.0.132 and
+reported refreshing Foxglove; native Foxglove and live-robot rendering remain
+unverified. Archive, installed, and workspace bundle SHA-256:
+`b09b9298c39499e08669b2ec7687ef5117581677d61361d47bf2788a89251277`.
+
+Version 0.0.131 fixes pressure-title stretching and matches measured gauge-title
+sizes. It adds saved tick counts for the circular and CPU gauges, while keeping
+gear's integer ticks. Lint, TypeScript, and 30 focused MFD tests passed. A mocked
+browser checked title sizes and controls, custom ticks, and enlarged gauges at five
+sizes. Packaging installed 0.0.131 and reported refreshing Foxglove; native
+Foxglove and live-robot rendering remain unverified. Archive bundle SHA-256:
+`9c2e8d8f5cb95321da8e311aa9d2a361af73c7724ba94d7a54d91622e0540271`.
+
+Version 0.0.130 adds selectable DRIVE θ / STEER φ and pressure / TRUE PRES modes,
+mph / m/s switching, integer gear ticks, and bar-pointer overlap handling. TRUE PRES
+uses the user-confirmed psi-gauge and VectorNav-temperature assumptions below.
+Lint, TypeScript, and 40 focused tests passed. Mocked browser checks exercised the
+controls, normal and enlarged views, pointer visibility, and five panel sizes.
+Packaging installed 0.0.130 and reported refreshing Foxglove; native Foxglove and
+live-robot rendering remain unverified. Archive, installed, and workspace bundle
+SHA-256: `58491a8102989c2de8532c3422ef9552c2b9aeaf51257ec2eceb58dea8dddafd`.
+
+Version 0.0.129 centers enlarged gauges and refines circular arcs and readout
+corners, bar ticks and labels, and spacing between gauge rows. Lint, TypeScript,
+and 36 focused tests passed. Mocked browser checks measured gaps, tick sizing,
+and all eight enlarged gauges at five panel sizes, including section expansion.
+Packaging installed 0.0.129 and reported refreshing Foxglove; native Foxglove and
+live-robot rendering remain unverified. Archive, installed, and workspace bundle
+SHA-256: `5a50d5ebf8d340d8cfd01dc1aa9722fb84c9abca7da234aedaf974553d052247`.
+
+Version 0.0.128 adds reversible MFD section expansion, clickable shared temperature
+units, the VectorNav temperature default, and gauge spacing and tick refinements.
+Existing saved temperature paths remain unchanged. Lint, TypeScript, and 36 focused
+tests passed. A mocked browser checked layout at five sizes, section and individual
+gauge expansion, keyboard control, unit switching, and missing values. Packaging
+installed 0.0.128 and reported refreshing Foxglove; native Foxglove and live-robot
+rendering remain unverified. Archive, installed, and workspace bundle SHA-256:
+`5e0ceb74dcf33240b88048a03e5aeb94886f253e10e2b70aca4392f2fe3c79d2`.
+
+Version 0.0.127 enlarges the circular gauges, adds needle pivots and temporary
+magenta alignment guides, refines bar borders, fills, units and value boxes, and
+allows each gauge to expand within the gauge section. Lint, TypeScript, and 34
+focused tests passed. Mocked browser checks covered all eight expand/restore
+controls, keyboard restoration, changing values, typography, and alignment at
+five panel sizes. Packaging installed 0.0.127 and reported refreshing Foxglove;
+native Foxglove and live-robot rendering remain unverified. Archive, installed,
+and workspace bundle SHA-256:
+`fc91188f86e54cb0001dec9ceae2c48783ebe0b8b14be848ef1f2e946714842e`.
+
+Version 0.0.126 enlarges the vertical gauges by approximately 16%, aligns their
+bar centers with their titles and circular gauges, and matches their value-box
+dimensions to the circular gauges. The angle defaults to the two steer ODrive
+positions; a saved direct-angle path remains an override. Lint, TypeScript, and
+34 focused tests passed, including independent input staleness and seek resets.
+Mocked browser checks measured alignment, box dimensions, and containment at
+five panel sizes. Packaging installed 0.0.126 and reported refreshing Foxglove;
+native Foxglove and live-robot rendering remain unverified. Archive, installed,
+and workspace bundle SHA-256:
+`c2abe745922a5ca826ad6b1b61a79254abbf1142c2903105c526922a529c8260`.
+
+Version 0.0.125 centers and resizes the CPU and gear bars and matches their
+typography to the circular gauges, shrinking unusually long text to fit. Lint,
+TypeScript, and 33 focused tests passed. Mocked browser checks measured text
+sizes, alignment, and containment at five panel sizes and checked changing,
+invalid, zero, and long readings. Packaging installed 0.0.125 and reported
+refreshing Foxglove; native Foxglove and live-robot rendering remain unverified.
+Archive, installed, and workspace bundle SHA-256:
+`64a992e94d73b4f8f53349a730488b3d3f60cef11976ad776ad719d9c5bd2f73`.
+
+Version 0.0.124 swaps the speed and temperature gauge positions, centers and
+shrinks the vertical gauges and their value boxes, and changes angle to signed
+−90–135° with zero down and yellow warnings at ±75°. Lint, TypeScript, and 33
+focused tests passed. Mocked browser checks covered both warning boundaries,
+signed needle positions, value-box containment, and five panel sizes.
+Packaging installed 0.0.124 and reported refreshing Foxglove; native Foxglove
+and live-robot rendering remain unverified. Archive, installed, and workspace
+bundle SHA-256:
+`15c0847f0ed683408288259fe6976837f67ec77a024e4c352bca48a30c2a33e3`.
+
+Version 0.0.123 moves CPU temperature and gear into vertical gauges, adds
+unconfigured outdoor-temperature and angle inputs, and displays the saved robot
+number in the carousel. Temperature defaults to −20–50 °C; angle uses absolute
+degrees on a fixed 0–90° physical scale with a yellow warning from 80°.
+ODRIVE's page-title bar is taller and MFD satellite previews sit slightly higher.
+Lint, TypeScript, and 39 focused tests passed. Mocked browser checks covered the
+angle warning boundary, readout containment and resized layouts at 1000x720,
+504x520, 300x300, 1000x300, and 300x720. Packaging installed 0.0.123 and
+reported refreshing Foxglove; native Foxglove and live-robot rendering remain
+unverified. Archive, installed, and workspace bundle SHA-256:
+`28d4c58ea033a8ad8b5c59dd6aa85a61509409d5c1eb5e6c5b0786f672bb978c`.
+
+Version 0.0.122 enlarges the ODRIVE page-title bar and changes BATTERY's
+discharging banner and negative-current bar to the MFD's bright yellow. MFD
+satellite previews, gauge units, endpoint labels, and gauges are larger; the
+RoboBall is simplified and displays its saved number as a Roman numeral.
+Lint, TypeScript, and 38 focused tests passed. Mocked browser checks covered
+gauge label placement and resizing at 1000x720, 504x520, 300x300, 1000x300,
+and 300x720. Packaging installed 0.0.122 and reported refreshing Foxglove;
+native Foxglove and live-robot rendering remain unverified. Archive, installed,
+and workspace bundle SHA-256:
+`8c0e53b9f51fe5ad0812fd236f75bf11c9621687318da112925a257516616a01`.
+
+Version 0.0.121 adds a selectable RoboBall illustration below the MFD gauges,
+places units above their boxes, and centers larger numeric readouts. The carousel
+has a fixed MULTI-FUNCTION DISPLAY title; navigation retains its illustrative
+graphic and labels its satellite previews. ODRIVE carousel titles are uppercase
+and its page and measurement headings are larger. Battery labels are shortened.
+Lint, TypeScript, and 38 focused tests passed. A mocked browser checked gauge
+readout containment at 1000x720, 504x520, 300x300, 1000x300, and 300x720,
+carousel switching, and the RoboBall layout. Packaging installed 0.0.121 and
+reported refreshing Foxglove; native Foxglove and live-robot rendering remain
+unverified. Archive, installed, and workspace bundle SHA-256:
+`4d07feb1fb0fb2b5b075ff3b51665c7825fc073457e4f88b9a09ef9bec2c18a7`.
+
+Version 0.0.120 adds editable saved MFD gauge ranges, fixed numeric precision,
+absolute speed, a 0–9 default gear scale, smoother developer animation, compact
+gauge spacing, section cards, and two green satellite-preview icons. The battery
+and MFD carousels align with ODRIVE's default banner; battery shows BMS Temp and
+ODRIVE measurement cards use lighter backgrounds and mixed-case labels. Lint,
+TypeScript, and 38 focused tests passed. Mocked browser checks covered settings,
+restoration, negative live/manual speed, animation, and three-panel alignment
+at 1000x720, 504x520, and 300x300. Packaging installed 0.0.120 and reported
+refreshing Foxglove; native Foxglove and live-robot rendering remain unverified.
+Archive, installed, and workspace bundle SHA-256:
+`457b96b3369aaf221e267b171af1e1d6989c378fc4aa3e41383a3ca5658b5cae`.
+
+Version 0.0.119 gives the MFD a two-thirds/one-third split, aligns its carousel
+arrows with the banner edges and matches the default ODRIVE banner height.
+Gauge readouts start at the dial center on the zero line, with endpoint labels
+outside the ring. Navigation includes a satellite icon preview, not telemetry.
+Lint, TypeScript, and 26 focused tests passed. A mocked browser checked
+carousel navigation in developer mode and banner height, split, label and
+readout containment at 1000x720, 504x520, and 300x300. Packaging installed
+0.0.119 and reported refreshing Foxglove; native Foxglove and live-robot
+rendering remain unverified. Archive, installed, and workspace bundle SHA-256:
+`56b7d9c88b11094f10f2931ed1d1e7b60e0e6b688c1cfd8de5ca1caa2457980b`.
+
+Version 0.0.118 aligns the MFD background with the other panels, centers the
+carousel, moves gauge titles above their dials and units into the value boxes,
+and adds scale ticks and optional gauge animation. Above-range values color the
+sector and value yellow without visible warning text. Lint, TypeScript, and 25
+focused tests passed. Mocked browser checks covered matching readout font sizes,
+text containment and carousel centering at 1000x720, 504x520, and 300x300,
+above-range colors, animation, and manual-value restoration. Native Foxglove
+and live-robot rendering remain unverified. Packaging installed 0.0.118 and
+reported refreshing Foxglove. The archive, installed, and workspace bundle
+SHA-256 values match:
+`58e4175d19318491a94ca40783aaf4ed97573d0b136fcd03180e00607f66bea8`.
+
+Version 0.0.117 adds live MFD gauge topics, the user-supplied display scales,
+units and CPU temperature switching, reference-inspired filled-sector gauges,
+and an arrow carousel. Lint, TypeScript, and 24 focused tests passed. Mocked
+browser checks covered all six paths, shared battery subscription, gear
+validation, Fahrenheit, stale data, seek, settings persistence, developer mode,
+and carousel navigation. The gauge design was inspected in the mock, not in
+native Foxglove or against the live robot. Packaging installed 0.0.117 and
+reported refreshing Foxglove. The archive, installed, and workspace bundle
+SHA-256 values match:
+`960f00d07f5527c2f019fafb7dedf89b0f388b064c02fef19c66bb951589b77a`.
+
+Version 0.0.116 adds the MFD foundation described below. Lint, TypeScript, and
+24 focused MFD/shared-graph tests passed. A mocked browser exercised graph
+subscription, valid/invalid data, seek, manual mode, and both display modes;
+the gauge design was visually inspected in the mock, not in native Foxglove.
+The standard package/install command removed the previous matching archive and
+install, installed 0.0.116, and reported refreshing the Foxglove window. The
+archive, installed, and workspace bundle SHA-256 values match:
+`7553dc815870564eb773dd446e4c0dbcf47b5751f13ac47bbad739c380c72fc2`.
+Live robot and native Foxglove behavior remain unverified.
 
 Both user-authorized Nasalization fonts are bundled and loaded automatically:
 Nasalization for panel text, MonoNumeric for ODRIVE and BATTERY numeric values
@@ -512,8 +791,8 @@ The existing `.gitignore` excludes dependencies, build output, and `.foxe` archi
 
 - Package `rad_ball`, display name **RAD RoboBall Extension**, publisher
   **Robotics Automation and Design Lab**. At this handoff, `package.json` and the
-  last confirmed local install are 0.0.115. Verify both on each machine.
-- `src/index.ts` registers `ESTOP`, `CONTROLLER`, `BATTERY`, and `ODRIVE`.
+  last confirmed local install are 0.0.120. Verify both on each machine.
+- `src/index.ts` registers `ESTOP`, `CONTROLLER`, `BATTERY`, `ODRIVE`, and `MFD`.
 - Panels use React, TypeScript, and the Foxglove extension SDK. The visual language
   uses a dark background, 8 px outer padding and gaps, 4 px card padding, text that
   shrinks to fit, configurable font size, and bundled Nasalization. Manual developer
@@ -527,6 +806,163 @@ The existing `.gitignore` excludes dependencies, build output, and `.foxe` archi
   override new defaults; test fresh and existing layouts when defaults change.
 
 ## Panels
+
+### MFD
+
+The multifunction display allocates two-thirds of its content width to the left
+page and one-third to the gauges. Its top carousel matches the default ODRIVE card
+banner height, includes the saved RoboBall number, and switches the left page while
+retaining the gauges. Navigation is an explicitly marked visual placeholder,
+not a live navigation solution. Its SATELLITES row contains two green previews,
+not connected-satellite data. The carousel shows RB2, RB3, or RB4 according to
+the saved number selection (default 4). CPU temperature and gear use vertical
+gauges centered beneath the six circular gauges. Their titles, units, endpoints,
+and normal readouts match the rendered circular-gauge font sizes when space permits;
+their value boxes match the circular boxes, and long readings and statuses shrink
+to fit. The bar fill reaches the gauge walls, its unit sits at the lower right,
+its minimum label aligns with the unit, and its value box starts at the bar bottom.
+Bar endpoint labels and units have a small clearance from the bar outline.
+Interior bar ticks match the circular ticks, and bar titles follow the same vertical
+gap as the next circular title. Expanded individual gauges are vertically centered.
+Clicking a gauge enlarges it within the gauge section; clicking it again or pressing
+Escape restores the normal view. Clicking the Navigation, Robot State Graph, or
+Gauges title expands that section within the panel; clicking the title again restores
+the split. In a wide expanded gauge section, the circular gauges use three columns
+and two rows, with the two bar gauges stacked in a separate column; narrow sections
+retain the original layout. In the wide layout, bar titles and maximum labels
+align with their round counterparts, while the bottoms of the bar outlines align
+with the ring bottoms. Horizontal gaps between circular and bar columns match.
+Horizontal centering uses the circular diameters and bar outlines with
+their number boxes, not labels or units, so changing units does not move gauges.
+Endpoint labels are not squeezed; exceptionally long labels may extend beyond the
+gauge area. Split-view focused circular gauges reserve fixed extra endpoint space;
+focused bars center their title and number box vertically in both section layouts.
+Both kinds of focus are transient, and the carousel stays available.
+The graph shows one configurable
+numeric message path with transient ten-second history. Its label, mode, topic
+paths, temperature unit, and font size are saved. History resets on a seek or
+graph topic change; missing and invalid data are not shown as zero.
+
+The following are the default gauge paths and display scales:
+
+| Gauge | Default message path | Display scale |
+| --- | --- | --- |
+| CPU temperature | `/cpu_temp.temperature` | 20–110 °C |
+| Gear | `/joy/drive_gear.data` | 0–9, integer |
+| VectorNav sensor temperature | `/vectornav/temperature.temperature` | −20–50 °C |
+| Drive θ | `/meas/robot_states.position[3]` | −90–135 degrees |
+| Steer φ | `/meas/robot_states.position[4]` | −90–135 degrees |
+| Speed | `/meas/ball_speed.x` | 0–30 mph |
+| Pressure | `/meas/ball_pressure.fluid_pressure` | 0–7 psi |
+| Voltage | `/battery.voltage` | 0–72 V |
+| Current | `/battery.current` | 0–50 A |
+
+Six circular positions can be assigned independently in Gauge Positions, including
+separate DRIVE and STEER choices and a single PRESSURE choice; repeated choices are
+allowed. The angle title and pressure readout toggles change only their own slots.
+Existing saved true-pressure slots retain true mode, while the settings dropdown
+shows PRESSURE. Earlier saved angle and pressure modes are migrated into the default
+positions when no slot selections have been saved.
+Gauge focus is per position, so duplicate gauges can be enlarged independently.
+Gauge paths and minimum/maximum display ranges can be changed in settings, except
+the degree angle scale is fixed so one displayed degree corresponds to one
+physical degree of needle movement. Clicking its title switches between DRIVE θ and STEER φ.
+New layouts default to DRIVE; existing saved layouts retain STEER unless a mode has
+been saved. The measured positions are radians converted to degrees. Commanded
+positions come from independently configurable `/cmd/robot_states.position[3]`
+or `[4]`, also in radians. Normal measured mode has no command marker.
+Clicking the angle value box toggles between measured and magenta command numbers
+with a magenta CMD label above the left of the box for that slot; missing, invalid
+or stale commands show a status instead of a measured value. In command mode the
+command is shown as a magenta needle with a white pivot, and the difference between
+measured and commanded needles is shaded opaque darker magenta when both are
+available. CMD and TRUE labels sit just above the number-box outline. The outline's
+bottom-left stroke is centered on the pivot, and needles render over the box and
+its text; both needles match the number-box stroke width. Both measured and
+command readouts use rounding hysteresis and omit decimals at three-digit angles;
+the white measured needle renders over the magenta command needle,
+while needles, ticks, and warning shading track the live values.
+The old
+paired-ODrive paths and direct degree override are retired, including saved
+custom values; set custom measured and command radian paths if needed. Other
+saved topic settings are preserved. Verify measured and commanded signs on the
+robot. Angle uses signed input, with zero pointing down. Click either angle unit
+to switch both angles between degrees (one decimal) and radians (two decimals);
+the selection is saved. Command values convert too. Alternate-unit scales round
+outward to convenient increments (up to 5 °F, 5 m/s, or 0.1 rad, with smaller
+increments for narrow ranges); the saved base-unit ranges are unchanged. The
+default radian angle scale is −1.6 to 2.4 rad, so its physical needle geometry
+differs slightly from the exact degree scale.
+The value and sector turn yellow at −75 degrees and below or 75 degrees and above,
+including the equivalent radian thresholds.
+Ranges are saved independently, with both temperature bounds entered in Celsius
+and converted for Fahrenheit display. An invalid or overflowing range is reported
+in settings and on its gauge. Per the user's current assumption, source
+values use these source units: temperature inputs are Celsius, angle inputs radians,
+linear speed m/s, pressure psi, voltage V, and current A. Speed uses the absolute
+source value, converted to mph; its saved mph scale can instead be displayed in
+m/s by clicking the speed unit. The robot's
+[`kine_transform.cpp`](https://github.com/tamu-edu/rad_lab_roboball/blob/72d3811193ec095f27ea6b9ab6047b67c6433110/src/roboball/src/kine_transform.cpp)
+publishes ball speed as linear velocity and already multiplies angular velocity
+by its calculated effective radius in meters. Do not apply a second ball-diameter
+conversion in the extension. Confirm the robot software and live values before use.
+At the cited robot revision, `roboball2_config.yaml` and `roboball3_config.yaml`
+have the same `effectiveRadiusSlope` and `effectiveRadiusIntercept`, while
+`roboball4_config.yaml` has different coefficients. RB4's nominal `R` is 0.9144 m
+(6 ft diameter), inconsistent with the user's stated 4 ft diameter. RB3's
+effective-radius intercept is approximately 1 ft despite its nominal 3 ft radius.
+These settings and their loading/calibration must be verified on each robot; no
+robot-side changes or nominal-diameter correction were made.
+Clicking the PRESSURE number box switches to TRUE mode, displaying a cyan TRUE
+label and using the existing needle and readout for normalized pressure; it does
+not add another needle or change their normal colors. Click again for measured
+pressure. TRUE mode assumes the input is psi gauge and normalizes it to 20 °C as
+`(gaugePsi + 14.6959487755134) * 293.15 / (tempC + 273.15) - 14.6959487755134`.
+The result is again psi gauge, using standard atmospheric pressure. The existing TEMP
+input supplies temperature in Celsius, even when displayed in Fahrenheit; it is only
+a proxy for the gas temperature. TRUE mode reports missing/stale/invalid inputs and
+rejects negative absolute pressure or temperature at or below absolute zero. Confirm
+the pressure reference, temperature proxy, and speed units on the robot before use.
+Both temperatures can be
+displayed in Fahrenheit, converting values and rounding the converted scale outward.
+Clicking either temperature unit switches both gauges and saves the shared choice.
+The VectorNav driver publishes this temperature from its MAGPRES data; it is a
+sensor temperature, not necessarily ambient. The topic was verified against the
+RoboBall launch and pinned VectorNav driver, not against a live robot. Existing
+saved temperature paths, including an empty path, are preserved; select the new
+path in settings for existing layouts that need it.
+These ranges are display scales, not verified safety limits or warning thresholds.
+Circular gauges display endpoint labels outside their rings and tick marks. Their
+saved tick counts include both endpoints and accept integers from 2 to 40 (default
+6). CPU temperature accepts 0 to 40 interior ticks (default 4). Gear does not
+have a tick-count setting and retains the integer marks described below. Invalid
+settings are reported and do not replace the previous value. Gauge titles use a
+shared measured font size and shrink uniformly if needed; changing pressure modes
+does not stretch the title.
+Circular value boxes start at the dial center and end on the horizontal line, with
+right-aligned units above and centered numbers in the bundled MonoNumeric font.
+The angle gauge's zero line points down rather than along that horizontal edge.
+Temperature, speed, voltage and current use one
+decimal place, pressure uses two, and gear is an integer. Above-range values retain their
+actual number and color the number and filled sector yellow, without a visible
+warning text. Below-range values retain their actual readings without a below-range
+indication; needles and bars remain clamped to the scale. Angle warnings still
+apply at −75 degrees and below. Page, unit, and gauge-mode choices are made from
+the panel itself and remain saved.
+Numeric readouts use a hysteresis threshold of 0.75 of their least displayed
+digit; larger changes update immediately. Gauge geometry, warning colors, and
+pressure normalization use the unsmoothed values. Smoothing resets on missing data,
+seeks, unit or mode changes, and topic changes; gear remains discrete.
+The gear bar marks gears 1–8 within its configured range. The bar pointer disappears
+at or below the minimum and whenever it would overlap its unit.
+Each live gauge becomes NO DATA after three seconds without an update; invalid
+values are identified separately. Developer mode supplies adjustable simulated
+values, shows the DEV ribbon, and subscribes to no topics. Its optional Animate
+Gauges setting cycles all gauges, including above-range examples and angle commands
+one second ahead of the simulated measured angle, without changing the saved
+manual values. Above-range examples assume the default scales;
+the option defaults off for existing layouts.
+No new dependencies are required.
 
 ### ESTOP
 
@@ -572,8 +1008,9 @@ without valid feedback, while awaiting fresh matching feedback, or when all name
 are blank. If the received platform is not configured, the arrows select the first
 or last configured name. Lack of matching feedback after three seconds is reported;
 this feedback is not a formal acknowledgement of delivery. In manual mode the
-arrows change only the manual value and never publish. Publishing errors and
-unsupported connections are displayed in the card.
+arrows change only the manual value and never publish. Publishing errors are
+displayed in the card. When publishing is unsupported, the platform value is yellow
+and its tooltip and accessible label report the unavailable publishing capability.
 
 The command topic and the three known platform values were checked against
 [`control_agent.cpp`](https://github.com/tamu-edu/rad_lab_roboball/blob/3859e5758e6ab0e923bce9869a914985176e2155/src/roboball/src/control_agent.cpp)
@@ -589,7 +1026,8 @@ publishing permissions on the actual robot before use.
 Three pages follow the supplied `bms.txt`, using the same transparent chevron
 arrows as ODRIVE; there is no page dropdown or advanced/raw access.
 The carousel always says BATTERY MANAGEMENT. An ODRIVE-style 14 px title bar
-under it shows the selected page at left and BMS firmware at right. Both panels
+under it shows the selected page at left and BMS firmware at right. The default
+ODRIVE, BATTERY, and MFD carousel bottoms align at equal panel heights. Both panels
 use the configured font-size cap for carousel titles, and 45% (rounded) for
 page/firmware titles. Service feedback follows the title bar, above page content;
 its font matches ODRIVE controls (55%, clamped to 11-16 px).
@@ -606,7 +1044,7 @@ details, validation, and upload review; register metadata and payloads are uncha
 
 - **BMS Telemetry:** ten vertical cell bars, a signed horizontal pack-current bar,
   Status (current state, last event, SOC, voltage/current), and Temperature &
-  Voltage (cell min/max, onboard and two external temperatures).
+  Voltage (cell min/max, BMS Temp and two external temperatures).
   Click a numeric readout to enlarge it within its own Status or Temperature &
   Voltage card. The two cards focus independently without resizing; readings
   continue updating live. Click the enlarged value or press Escape to restore.
@@ -954,8 +1392,9 @@ mask takes priority and turns it yellow, even if controller data is missing. Oth
 it remains gray for other or missing axis states and missing or invalid error data.
 Title arrows independently cycle each card through CONTROLLER STATUS, ODRIVE
 STATUS, and CONTROLS pages. Clicking a card's page title switches all four cards to
-that page; page selections are saved. The ECAM-inspired readout uses dark gray data
-boxes, thin labeled dividers, and aligned labels and values. These dividers do not
+that page; page selections are saved. The ECAM-inspired readout uses slightly
+lighter gray data boxes on dark gray cards, mixed-case labels, thin labeled dividers,
+and aligned labels and values. These dividers do not
 represent operating limits. Clicking a numeric readout expands it to fill the
 available data area in its quadrant; clicking the enlarged value restores the normal
 readout. Each quadrant can focus one value independently, while its title and fault

@@ -145,6 +145,10 @@ test("uses bundled battery fonts and retains existing non-font settings", () => 
     };
     const init = require("../src/BatteryPanel.tsx").initBatteryPanel;
     const cleanup = init(context);
+    const stateAppearance = require("../src/BatteryViews.tsx").batteryStateAppearance;
+    assert.equal(stateAppearance("Discharging").banner, "#ffbf00");
+    const currentBar = find(root.committed, (node) => node.props?.["aria-label"] === "Pack current bar");
+    assert.ok(find(currentBar, (node) => node.props?.style?.background === "#ffbf00"));
     const normalFont = '"Cascadia Code", "IBM Plex Mono", monospace';
     const selectedFont = `"RAD Nasalization MonoNumeric", ${normalFont}`;
     const cell = () => find(root.committed, (node) => node.props?.accessibleLabel === "Cell 1 voltage");
@@ -159,14 +163,17 @@ test("uses bundled battery fonts and retains existing non-font settings", () => 
     assert.equal(labelFont, `"RAD Nasalization", ${normalFont}`);
     assert.equal(cell().props.fontFamily, selectedFont);
     const liveView = live().type(live().props);
+    const temperatureCard = find(liveView, (node) => node.props?.title === "Temperature & Voltage");
+    assert.ok(temperatureCard.props.readings.some((reading) => reading.name === "BMS Temp"));
+    assert.ok(!temperatureCard.props.readings.some((reading) => reading.name === "Onboard Temp"));
     const card = find(liveView, (node) => node.type?.name === "LiveReadoutCard");
     const cardView = renderChild(card);
     const numeric = find(cardView, (node) => node.type?.name === "Readout" && node.props.name === "SOC");
     const numericView = numeric.type(numeric.props);
     assert.equal(find(numericView, (node) => node.props?.accessibleLabel?.startsWith("SOC:")).props.fontFamily, selectedFont);
-    const text = find(cardView, (node) => node.type?.name === "Readout" && node.props.name === "Current State");
+    const text = find(cardView, (node) => node.type?.name === "Readout" && node.props.name === "State");
     const textView = text.type(text.props);
-    assert.equal(find(textView, (node) => node.props?.accessibleLabel?.startsWith("Current State:")).props.fontFamily, labelFont);
+    assert.equal(find(textView, (node) => node.props?.accessibleLabel?.startsWith("State:")).props.fontFamily, labelFont);
     const expanded = renderChild(card, "SOC");
     assert.equal(find(expanded, (node) => node.props?.accessibleLabel?.startsWith("SOC:")).props.fontFamily, selectedFont);
 

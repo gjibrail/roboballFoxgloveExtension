@@ -172,7 +172,7 @@ export function ODriveChart({
           }}
         >
           <FitText
-            text={`LIVE ${value}`}
+            text={`Live ${value}`}
             accessibleLabel={`Live value ${value}${unit ? ` ${unit}` : ""}`}
             color="#00ff00"
             maxFontSize={smallFont}
@@ -187,12 +187,13 @@ export function ODriveChart({
         {!graph && (
           <div style={{ position: "absolute", inset: 0 }}>
             <FitText
-              text="WAITING FOR DATA"
+              text="Waiting for data"
               accessibleLabel="Waiting for graph data"
               maxFontSize={smallFont}
               minFontSize={7}
               fontFamily={fontFamily}
               noWrap
+              uppercase={false}
             />
           </div>
         )}

@@ -68,6 +68,28 @@ const ODRIVE_WARNING_RED = "#ff0000";
 const ODRIVE_CAUTION_AMBER = "#ffbf00";
 const ODRIVE_TITLE_WARNING_RED = "#c62828";
 const STATUS_STALE_TIMEOUT_MS = 3000;
+const displayAcronyms = new Set([
+  "DC",
+  "IQ",
+  "FET",
+  "DRV",
+  "CAN",
+  "SPI",
+  "PWM",
+  "ESTOP",
+  "USB",
+  "FW",
+]);
+
+function displayText(text: string): string {
+  return text.replace(/\b[A-Z]{2,}\b/g, (word) =>
+    word === "ODRIVE"
+      ? "ODrive"
+      : displayAcronyms.has(word)
+        ? word
+        : `${word.charAt(0)}${word.slice(1).toLowerCase()}`,
+  );
+}
 
 const driveKeys = ["pitch1", "pitch2", "roll1", "roll2"] as const;
 type DriveKey = (typeof driveKeys)[number];
@@ -1856,7 +1878,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                 padding: "4px",
                 border: targeted ? "2px solid #00ffff" : "1px solid #546e7a",
                 borderRadius: "4px",
-                background: "#1d2427",
+                background: "#151a1c",
                 display: "flex",
                 flexDirection: "column",
                 gap: "4px",
@@ -1971,7 +1993,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
               </div>
               <div
                 style={{
-                  flex: "0 0 14px",
+                  flex: "0 0 20px",
                   minHeight: 0,
                   padding: "0 4px",
                   display: "flex",
@@ -2000,7 +2022,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                     }));
                   }}
                   style={{
-                    flex: "1 1 0",
+                    flex: "2 1 0",
                     minWidth: 0,
                     padding: 0,
                     border: 0,
@@ -2011,10 +2033,10 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                   <FitText
                     text={
                       page === "controller"
-                        ? "CONTROLLER STATUS"
+                        ? "Controller Status"
                         : page === "odrive"
-                          ? "ODRIVE STATUS"
-                          : "CONTROLS"
+                          ? "ODrive Status"
+                          : "Controls"
                     }
                     accessibleLabel={`${driveTitles[key]} ${page === "controller" ? "controller status" : page === "odrive" ? "ODrive status" : "controls"}`}
                     color="#78d1d6"
@@ -2022,6 +2044,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                     fontFamily={fontFamily}
                     noWrap
                     align="left"
+                    uppercase={false}
                   />
                 </button>
                 <div
@@ -2029,13 +2052,14 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                   style={{ flex: "1 1 0", minWidth: 0 }}
                 >
                   <FitText
-                    text={firmware?.label ?? "FW ..."}
+                    text={displayText(firmware?.label ?? "FW ...")}
                     accessibleLabel={`${driveTitles[key]} ${firmware?.detail ?? "Firmware not yet queried."}`}
                     color="#78d1d6"
                     maxFontSize={panelSubtitleFontSize(config.fontSize)}
                     fontFamily={fontFamily}
                     noWrap
                     align="right"
+                    uppercase={false}
                   />
                 </div>
               </div>
@@ -2177,11 +2201,11 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                             ? "0 0 auto"
                             : group.key === "focusedMetric"
                               ? "1 1 0"
-                              : `${group.rows.length + (group.title ? 0.8 : 0)} 1 0`,
+                              : `${group.rows.length + (group.title ? 1 : 0)} 1 0`,
                         minHeight: 0,
                         padding: "0 4px",
                         borderRadius: "2px",
-                        background: "#151a1c",
+                        background: "#1d2427",
                         cursor: group.key === "errors" ? "pointer" : undefined,
                         display: "grid",
                         gridTemplateRows:
@@ -2189,7 +2213,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                             ? `repeat(${group.rows.length}, ${errorLineHeight}px)`
                             : group.key === "focusedMetric"
                               ? "minmax(0, 1fr)"
-                              : `${group.title ? "minmax(10px, 0.8fr) " : ""}repeat(${group.rows.length}, minmax(0, 1fr))`,
+                              : `${group.title ? "minmax(10px, 1fr) " : ""}repeat(${group.rows.length}, minmax(0, 1fr))`,
                         gap: group.key === "errors" || group.key === "focusedMetric" ? 0 : "2px",
                       }}
                     >
@@ -2266,11 +2290,11 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                               }}
                             >
                               <FitText
-                                text={
+                                text={displayText(
                                   focusedMetric?.mode === "graph"
                                     ? (graphTitle ?? focusedTitle)
-                                    : focusedTitle
-                                }
+                                    : focusedTitle,
+                                )}
                                 accessibleLabel={focusedTitle}
                                 color="#78d1d6"
                                 maxFontSize={Math.round(
@@ -2314,7 +2338,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                 }}
                               >
                                 <FitText
-                                  text={pausedGraphTime != undefined ? "RESUME" : "PAUSE"}
+                                  text={pausedGraphTime != undefined ? "Resume" : "Pause"}
                                   accessibleLabel={
                                     pausedGraphTime != undefined ? "Resume" : "Pause"
                                   }
@@ -2323,6 +2347,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                   align="right"
                                   color="#ffffff"
                                   noWrap
+                                  uppercase={false}
                                 />
                               </button>
                             )}
@@ -2440,13 +2465,14 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                 style={{ width: "fit-content", maxWidth: "50%", height: "100%" }}
                               >
                                 <FitText
-                                  text={group.title}
+                                  text={displayText(group.title)}
                                   accessibleLabel={group.title}
                                   color="#78d1d6"
-                                  maxFontSize={Math.round(config.fontSize * 0.42)}
+                                  maxFontSize={measurementFontSize}
                                   fontFamily={fontFamily}
                                   noWrap
                                   align="left"
+                                  uppercase={false}
                                 />
                               </div>
                               <span style={{ flex: 1, height: "1px", background: "#52777c" }} />
@@ -2483,7 +2509,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                 }
                               >
                                 <FitText
-                                  text={text}
+                                  text={displayText(text)}
                                   accessibleLabel={accessibleLabel}
                                   color={
                                     row.caution === true || row.suberror === true
@@ -2537,7 +2563,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                                   }}
                                 >
                                   <FitText
-                                    text={`${row.label}:`}
+                                    text={`${displayText(row.label)}:`}
                                     accessibleLabel={row.label}
                                     color={MEASUREMENT_SECONDARY_COLOR}
                                     maxFontSize={measurementFontSize}
