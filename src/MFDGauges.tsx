@@ -1,6 +1,6 @@
 import { ReactElement, ReactNode, useLayoutEffect, useRef, useState } from "react";
 
-import { mfdAnglePrecision } from "./mfdMessages";
+import { formatLiveNumber } from "./liveNumber";
 import { MEASUREMENT_SECONDARY_COLOR } from "./odriveNumber";
 
 export type MFDGaugeKey =
@@ -68,7 +68,7 @@ const gauges: { key: MFDGaugeKey; label: string }[] = [
 const CENTER_X = 72;
 const CENTER_Y = 74;
 const RADIUS = 49;
-const GAUGE_STROKE_WIDTH = 2;
+export const GAUGE_STROKE_WIDTH = 2;
 const NEEDLE_RADIUS = RADIUS - GAUGE_STROKE_WIDTH;
 const END_X = CENTER_X - RADIUS / Math.sqrt(2);
 const ARC_END_ANGLE = Math.PI * 1.25 + 1 / RADIUS;
@@ -102,22 +102,8 @@ function formatValue(value: number): string {
     : String(Number(value.toFixed(2)));
 }
 
-function formatReading(value: number, key: MFDGaugeKey, unit?: string): string {
-  const decimals =
-    key === "gear"
-      ? 0
-      : key === "angle"
-        ? mfdAnglePrecision(value, unit ?? "deg")
-        : key === "pressure"
-          ? 2
-          : 1;
-  return Math.abs(value) < 1e21
-    ? value.toFixed(decimals)
-    : value.toLocaleString("en-US", {
-        useGrouping: false,
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      });
+function formatReading(value: number, key: MFDGaugeKey): string {
+  return key === "gear" ? value.toFixed(0) : formatLiveNumber(value);
 }
 
 function Gauge({
@@ -183,14 +169,14 @@ function Gauge({
       ? !hasRange
         ? "INVALID RANGE"
         : commandValid
-          ? formatReading(datum.commandDisplayValue ?? datum.commandValue!, gaugeKey, unit)
+          ? formatReading(datum.commandDisplayValue ?? datum.commandValue!, gaugeKey)
           : datum.commandStatus === "invalid"
             ? "INVALID"
             : datum.commandStatus === "unconfigured"
               ? "NOT SET"
               : "NO DATA"
       : valid && hasRange
-        ? formatReading(datum.displayValue ?? value, gaugeKey, unit)
+        ? formatReading(datum.displayValue ?? value, gaugeKey)
         : status;
   const ratio = valid && hasRange ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
   const angle = ratio * Math.PI * 1.25;
@@ -211,7 +197,7 @@ function Gauge({
   const commandY = commandAngle != undefined ? cy + radius * Math.sin(commandAngle) : undefined;
   const accessible = `${label}: ${showCommand && isAngle ? "command " : showTruePressure ? "true pressure " : ""}${display}${unit ? ` ${unit}` : ""}${
     valid && hasRange && status ? `, ${status}` : ""
-  }${!showCommand && commandAngle != undefined && datum.commandValue != undefined ? `, command ${formatReading(datum.commandValue, gaugeKey, unit)} ${unit}` : ""}, range ${isAngle && unit === "rad" ? formatValue(min) : min} to ${isAngle && unit === "rad" ? formatValue(max) : max}`;
+  }${!showCommand && commandAngle != undefined && datum.commandValue != undefined ? `, command ${formatReading(datum.commandValue, gaugeKey)} ${unit}` : ""}, range ${isAngle && unit === "rad" ? formatValue(min) : min} to ${isAngle && unit === "rad" ? formatValue(max) : max}`;
 
   return (
     <div
@@ -1519,10 +1505,10 @@ export function MFDGauges({
             : choice;
       return [
         datum.value != undefined
-          ? formatReading(datum.displayValue ?? datum.value, key, datum.unit)
+          ? formatReading(datum.displayValue ?? datum.value, key)
           : datum.status,
         datum.commandValue != undefined
-          ? formatReading(datum.commandDisplayValue ?? datum.commandValue, key, datum.unit)
+          ? formatReading(datum.commandDisplayValue ?? datum.commandValue, key)
           : datum.commandStatus,
         datum.unit,
         datum.min,
@@ -1534,7 +1520,7 @@ export function MFDGauges({
       const { value, status, unit } = values[key];
       return [
         value != undefined && Number.isFinite(value)
-          ? formatReading(values[key].displayValue ?? value, key, unit)
+          ? formatReading(values[key].displayValue ?? value, key)
           : status,
         unit,
         values[key].min,

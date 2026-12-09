@@ -1,10 +1,333 @@
 # RAD RoboBall Extension: project handoff
 
-Last updated: 2026-12-08. This document is a handoff, not a substitute for checking
+Last updated: 2026-12-09. This document is a handoff, not a substitute for checking
 the current source, `package.json`, and Foxglove layout. Update it when behavior,
 assumptions, the build process, or project status changes.
 
 ## End-of-session status
+
+Version 0.0.166 unifies continuous measurements across MFD gauges/graphs,
+ODrive live/focused/graph views, and Battery telemetry/statistics. Precision
+rolls by magnitude through `0.XX`, `X.XX`, `XX.X`, and `XXX`, including carries
+such as 9.999 -> 10.0 and 99.96 -> 100. Formatting follows unit conversion.
+Zero (including negative zero) is 0.00; nonzero magnitude below 0.01 is UND;
+magnitude at least 999.5 is OVR. Flags apply to either sign; ordinary negative
+readings retain their minus sign. Missing/invalid states remain unchanged.
+Gear and event/statistic counts remain discrete integers; identifiers,
+configuration inputs, static gauge endpoints, and timestamps are unchanged.
+Raw graph history and smoothing are preserved; gauge hysteresis resets its
+comparison when precision or range-flag state changes. Graph values reserve
+five fixed MonoNumeric glyph cells, accommodating signs and decimal points.
+
+Magenta top-right graph guides now include a pointer-transparent border overlay
+above opaque button backgrounds, shared by MFD and ODrive. Guide toggles do not
+change geometry or paused state. Lint, TypeScript, and 72 focused tests passed.
+A mocked browser checked rolling/carry/UND/OVR transitions without trace-cell
+movement, MFD gauge and Battery telemetry formatting, integer gear, and ODrive
+graph values. A screenshot confirmed the guide above the icons; real pointer
+clicks exercised pause, Y lock, zoom, and reset. Guide dimensions and visible
+button hit targets passed at 960x720, 640x480, and 320x240 in both graph panels.
+At 320x240 ODrive retains its existing minimum-content clipping, so only visible
+controls were hit-tested there. Preview roots were unmounted.
+Packaging installed 0.0.166 and reported refreshing Foxglove; native rendering
+has not been visually verified. Archive, installed, and workspace bundle SHA-256:
+`8433f210a16d70aa7775a9240bd71f6f6b1f47633bf3c1abbe481f7ee3594bfc`.
+
+Version 0.0.165 moves the MFD gauge sizing controls out of the heading and
+into the gray gauge section, inset 4 px from its top/right edges. The group is
+an unscaled overlay outside the transformed artwork, with the same cyan glyphs,
+button sizing, and 75%-of-height font as the graph controls. When graphs are
+visible, it measures their bar height and control width, including compact
+layouts; otherwise it uses the shared configured graph-bar sizing helper.
+The containing layout is observed for resizing. Gauge auto-fit geometry,
+saved 75%-125% sizing in five-point steps, reset, and heading expansion remain
+unchanged. Controls remain available in navigation and focused gauge views.
+Lint, TypeScript, and 51 focused panel/gauge/shared-graph tests passed.
+A mocked browser checked top/right placement, unobstructed hit targets, and
+matching button dimensions/fonts at font sizes 12, 26, and 36 across 960x720,
+640x480, 480x360, and 320x240. Real pointer clicks changed scale and reset it;
+the controls stayed unscaled while artwork grew 5%, including expanded/focused
+and navigation checks. Preview roots were unmounted and temporary files removed.
+Packaging installed 0.0.165 and reported refreshing Foxglove; native rendering
+has not been visually verified. Archive, installed, and workspace bundle SHA-256:
+`28478e9c9106c436d381ed52fc6571d69255d924ab37668d66659e00d6f4848b`.
+
+Version 0.0.164 sets the shared MFD/ODrive graph-bar font size to 75% of
+the available bar height, including control glyphs/icons. It applies both
+initially and after bar resizing. Bar dimensions, equal columns, alignment,
+clipping, and saved settings are unchanged.
+Lint, TypeScript, and 24 focused shared-graph/ODrive adapter tests passed.
+Packaging installed 0.0.164 and reported refreshing Foxglove; native rendering
+has not been visually verified. Archive, installed, and workspace bundle SHA-256:
+`ef1e6fe8d684ccc45ebba0d18ddb6d0b738ac97ec3dd81f7f34b60ade0fb342e`.
+
+Version 0.0.163 gives the shared MFD/ODrive graph bars equal-width reserved
+trace columns, independent of title length. MFD always reserves four; ODrive
+still uses one. Top/bottom bars share the same column definition, including
+matching controls/status corner boxes. Left/right corner contents align to their
+respective side; trace titles and values are centered. One font size, derived
+from the measured bar height, applies to all bar text and control glyphs.
+Overflow clips instead of reducing individual text sizes; full text remains in
+tooltips. Navigation's existing width/height fitting is unchanged.
+Invalid-data warnings take precedence over LIVE/history in the single-height
+status cell rather than splitting it into differently sized text rows.
+Both panels now have saved Developer > Show Graph Alignment Bounds settings,
+off by default. Guides cover both bars and every corner/trace cell: 14 boxes
+per MFD graph (42 across three), eight per ODrive graph (32 across four).
+Toggling guides does not change geometry or reset paused views.
+
+The upper-right of the MFD Gauges heading now has +/minus/reset controls.
+Saved `gaugeScalePercent` defaults to 100 and accepts 75 through 125 in
+five-percentage-point steps; reset restores 100 and end-limit buttons disable.
+The entire circular/vertical gauge cluster, labels, spacing, and hit targets
+scale together around the section center, outside the existing automatic-fit
+transforms. Oversize artwork remains clipped to the gauge section, and the
+heading controls stay unscaled. Graph stroke width remeasures after scaling.
+Split, expanded/wide, and focused circular/vertical layouts remain supported.
+
+Lint, TypeScript, and 85 focused tests passed, including saved/invalid scale
+restoration and ODrive guide persistence. A mocked full-panel browser checked
+equal trace widths (within CSS pixel rounding), matching corner dimensions,
+height-limited uniform fonts, clipping, and unchanged geometry when guides
+toggle at 960x720, 640x480, 480x360, and 320x240 for both panels.
+Measured gauge circles, bars, labels, and spacing grew exactly 5% (within
+measurement precision); reset matched baseline, 75/125 limits worked, focused
+circles/bars and wide layouts scaled correctly, and a real pointer unit-switch
+click succeeded at 105%. Graph strokes tracked gauge scaling.
+Packaging installed 0.0.163 and reported refreshing Foxglove. Native rendering
+has not been visually verified. Archive, installed, and workspace bundle SHA-256:
+`cef614c736d2cfc79b29ab1e9d38248afec7d7527376c24b5b371e648ed9dd1f`.
+
+Version 0.0.162 moves the ODrive measurement title into the top
+bar and remove the separate heading row. The title still links all drive
+quadrants to that measurement/page; enlarged numeric readout headings are unchanged.
+Both ODrive and MFD now show green LIVE in the bottom-right corner, muted LIVE
+while paused without a cursor, or a two-decimal cursor age such as `-7.50 s ago`.
+Age uses the current graph frame's end (`data.now`), including its frozen end
+when paused; there is no wall-clock age timer. Pan/zoom affects the cursor's
+historical timestamp, not that reference. Fixed-width numeric cells and the
+bundled MonoNumeric font keep ages aligned with the reserved controls column.
+Invalid-data warnings remain visible alongside the status.
+MFD Developer > Show Graph Alignment Bounds is a saved boolean, off by default.
+It outlines both bars and all four title/value slots, including unused slots,
+with magenta inset boxes. It works outside manual mode, changes no layout,
+and does not remount paused graphs.
+Lint, TypeScript, and 58 focused tests passed. A mocked full-panel browser
+checked ODrive title linking/removal of its extra row, live/paused colors,
+frozen cursor ages with all MFD graphs paused, 30 guide boxes across three
+graphs (including unused slots), unchanged geometry when toggled, and aligned
+bars/right-corner status at three panel sizes for both panel types.
+Packaging installed 0.0.162 and reported refreshing Foxglove. Native rendering
+has not been visually verified. Archive, installed, and workspace bundle SHA-256:
+`b3a4585b7e952fe201100ce5113c38bbbc8cfb373c64c22932f7de66a2d0cc22`.
+
+Version 0.0.161 rebuilds ODrive graphs using the MFD renderer in single-trace mode, with
+matching playback/Y-lock icons, white zero line, smooth padded/rounded bounds,
+fixed bars, plot-only historical cursor, wheel/button zoom, reset, and drag pan.
+ODrive now retains fifteen seconds of history, defaults/resets to ten seconds,
+and supports the same 250 ms minimum view. Plotting is edge-to-edge within its
+dark-grey card; bars retain 4 px side padding and the graph 4 px top/bottom padding.
+Existing synchronized recording pause, live readouts during pause, unit changes
+across drives, measurement-title synchronization, and click-to-close are retained.
+Only a click, not a drag, closes the plot. LIVE/CURSOR identifies the bottom-bar
+readout; supported units can be changed by clicking that readout. Unit changes
+reset transient zoom/Y lock to avoid old-unit bounds; seeks and source changes
+also remount graph interaction state. Raw history stays in base units.
+Developer animation now uses one 25 ms clock to generate, smooth, and record
+each sample, rather than independent 200 ms display/recording timers. The
+300 ms measurement average, signed signal formulas, saved scenarios/faults,
+static manual values, and no-data controls are preserved.
+A mocked full-panel browser measured 40 plot updates in one second (24.99 ms
+mean), 401 visible points at ten seconds, about 202 at five seconds, and 601
+at the fifteen-second cap. It checked pause-all with continuing live values,
+wheel zoom, drag preservation, cursor bounds, independent Y lock, unit reset,
+click-to-close, and bar alignment/edge-to-edge plots at three panel sizes.
+Lint, TypeScript, and 56 focused tests passed. Packaging installed 0.0.161
+and reported refreshing Foxglove. Native rendering has not been visually verified.
+Archive, installed, and workspace bundle SHA-256:
+`192e6b2a8df4a4896c334c078437988e8d9563a03c388ea10f03012b3311df14`.
+
+Version 0.0.160 makes clicking an MFD plot toggle aligned cursors across all visible graphs; a second
+click restores hovered-only mode. Shared cursor positions follow the pointer
+and each graph's own time window, preserving independent pause/zoom/pan. Values
+in the affected bottom bars use historical samples while hovering; leaving the
+plots restores live values. Cursor lines stay inside plots. Movement of at least
+4 px is treated as a drag and pans without toggling. Cursor mode is transient
+and resets on page, graph-source, or graph-count changes.
+Lint, TypeScript, and 36 focused tests passed. A mocked browser checked
+hover/shared/single transitions, historical readouts, cursor bounds, drag panning
+without toggles, moving between graphs, and control isolation. Packaging installed
+0.0.160 and reported refreshing Foxglove; native rendering remains unverified.
+Archive, installed, and workspace bundle SHA-256:
+`acae2d9f2a5c2b3605b139a24c02cc267f45bd7cddff09f3c446099912b46869`.
+
+Version 0.0.159 gives MFD graph top/bottom bars 4 px left/right padding; the plot remains
+edge-to-edge. Existing 4 px internal top/bottom padding, exterior margins, and
+8 px inter-graph gaps are unchanged. New panels default to the graph page;
+valid saved graph/navigation choices remain respected.
+Lint, TypeScript, and 35 focused tests passed, including bar-only padding and
+fresh/saved page behavior. Packaging installed 0.0.159 and reported refreshing
+Foxglove; native rendering remains unverified. Archive, installed, and workspace
+bundle SHA-256:
+`1e69e5d2ef27804fe58969aa4f4571d76dc2b57fafabc46b1801b0f3853c8dce`.
+
+Version 0.0.158 gives MFD graphs 4 px internal top/bottom padding and no internal left/right
+padding. The corrected exterior margins, 8 px inter-graph gaps, and hidden graph
+headings are unchanged.
+Lint, TypeScript, and 35 focused tests passed. Packaging installed 0.0.158 and
+reported refreshing Foxglove; native rendering remains unverified.
+Archive, installed, and workspace bundle SHA-256:
+`54fb18b5e9c80b2805ad642e5fa07f495577801f1d0ed3b0554fd83fd9f7fb75`.
+
+Version 0.0.157 removes MFD graph mode's 8 px wrapper inset on top of the panel's
+existing 8 px outer padding. Vertical graph gaps remain 8 px; navigation padding
+is unchanged. Per-graph headings are hidden and their former space returns to
+the plot. Saved graph titles and their settings remain available, and trace
+names still appear in the top bars.
+Lint, TypeScript, and 35 focused tests passed. A mocked full-panel browser
+measured a single 8 px left outer margin, zero additional stack edge insets,
+8 px inter-graph gaps, and hidden graph headings at three sizes.
+Packaging installed 0.0.157 and reported refreshing Foxglove; native rendering
+remains unverified. Archive, installed, and workspace bundle SHA-256:
+`dd0d7c803e5eff8d4d919762639f25cb9558235a6fcfe9a7e8050a6058069171`.
+
+Version 0.0.156 removes the extra 4 px padding inside each stacked MFD graph tile.
+The existing 8 px outer spacing and vertical gaps remain. Displayed trace titles
+abbreviate whole words Angle/Torque/Velocity to A/T/V, including previously saved
+titles; stored titles, graph headings, units, and message paths are unchanged.
+Lint, TypeScript, and 34 focused tests passed. Packaging installed 0.0.156 and
+reported refreshing Foxglove; native rendering remains unverified.
+Archive, installed, and workspace bundle SHA-256:
+`dd70a2019ce84d92aba2148478f58218d40a5521fcc26e8f9cfbb37eab9429cd`.
+
+Version 0.0.155 makes new MFD graph configurations default to three titled presets: DRIVE STATES
+(pitch command/measurement and drive velocity command/measurement), STEERING
+STATES (pipe and pendulum command/measurement), and ACTUATOR TORQUES (drive/steer
+torque, with two trace slots off). Exact numeric paths and units are listed in
+README.md and verified by focused live-message parsing tests. Graph titles are
+editable and displayed above the trace bars. `rad/s` readouts use two decimals.
+Developer graph simulation now defaults to corresponding smooth robot-state and
+torque signals in rad/rad/s/Nm, rather than gauge signals. Legacy gauge simulation
+choices remain available; the new signals are synthetic, not a dynamics model.
+Saved graph choices (including intentional blanks), legacy graph paths/counts,
+and valid simulation choices are preserved. For an existing panel, use Robot
+State Graphs > Restore standard graphs to replace graph settings and simulation
+selections; manual/animation enable flags and unrelated panel settings stay intact.
+Lint, TypeScript, and 33 focused tests passed. A mocked full-panel browser preview
+loaded the actual fonts, streamed four/four/two traces, checked units, titles,
+restore, pause, and alignment/cursor boundaries at three sizes. Packaging installed
+0.0.155 and reported refreshing Foxglove; native rendering remains unverified.
+Archive, installed, and workspace bundle SHA-256:
+`75674e76484be0aed59a8d016d628bacdebf3dadd8545b12820094fa6dcfb0e9`.
+
+Version 0.0.154 makes MFD graphs retain and zoom out to fifteen seconds (50% beyond the old maximum);
+the default and reset view remain ten seconds. ODrive history stays at ten seconds.
+Fixed readout formats are `-xx.x` mph/Nm, `-xx.xx` m/s/A/V, `-x.xx` rad/psi,
+and `-xxx.x` deg/C/F/°C/°F. Two or three graphs use separate dark-grey tiles
+with 4 px card padding and 8 px gaps over the panel background; one graph retains
+its prior layout.
+Lint, TypeScript, and 31 focused tests passed. A mocked browser using the bundled
+fonts measured tile padding and gaps for two and three graphs at multiple sizes,
+and checked button/wheel zoom-out, the cap, reset, and formatted readouts.
+Packaging installed 0.0.154 and reported refreshing Foxglove; native rendering
+remains unverified. Archive, installed, and workspace bundle SHA-256:
+`e6904fbc0d7c709a905309dfc7b8b9dbf7ae29f79d74b6254b315800683e1829`.
+
+Version 0.0.153 makes MFD graph trace readouts reserve fixed character slots, including the sign:
+`-xx.xx` for mph/m/s, `-xxx.x` for deg/C/F/°C/°F, and `-x.xx` for psi.
+Unused leading positions are blank, and each glyph occupies a fixed-width cell
+to prevent decimal and unit jitter. Missing values retain the same reserved
+width; larger values expand without truncation. Other units retain three
+significant digits with a minimum eight-character field. Data and Y scales are
+unchanged.
+Lint, TypeScript, and 29 focused tests passed. Browser measurements using the
+actual bundled font confirmed stable decimal and unit positions across positive,
+negative, and missing values at 700, 310, and 240 px widths. Packaging installed
+0.0.153 and reported refreshing Foxglove; native rendering remains unverified.
+Archive, installed, and workspace bundle SHA-256:
+`37abc4b799fe59aadfcd1b13977da8299c487f3bc99dd4f55553bf590621bd46`.
+
+Version 0.0.152 uses the bundled Nasalization MonoNumeric font for MFD graph
+values and Y bounds, and rounds displayed trace values to three significant
+digits and Y bounds to two without modifying plotted data. Lint, TypeScript, and
+28 focused graph tests passed. Packaging installed 0.0.152 and reported
+refreshing Foxglove; native rendering remains unverified. Archive, installed,
+and workspace bundle SHA-256:
+`83b9599e945a121d924402ad105e2c54313b236ad4c77591dcdb15b474666660`.
+
+Version 0.0.151 gives MFD graphs fixed aligned title and value columns in separate
+top and bottom bars. Values show the latest retained sample or a nearby historical
+sample while hovering; the cursor stays between the bars. Pause also freezes
+snapshot values. Unavailable or invalid values show `--`. Lint, TypeScript, and
+27 focused graph tests passed. A mocked browser checked alignment at multiple
+sizes, cursor confinement, pause, lock, and wheel zoom. Packaging installed
+0.0.151 and reported refreshing Foxglove; native rendering remains unverified.
+Archive, installed, and workspace bundle SHA-256:
+`6009e7f9b0cc17145a5893934efcd2e82d6659cd3b7ef450d2f2fda80f447a07`.
+
+Version 0.0.150 restores rounded corner Y bounds, removes Y ticks, makes the zero
+line white, and adds configurable colored trace titles and display-only units.
+Cursor readouts contain only values and units; simulated traces show their base
+units. Lint, TypeScript, and 26 focused graph tests passed. A mocked browser
+checked corner positions, colored titles, four cursor values, locking, and
+multiple sizes. Packaging installed 0.0.150 and reported refreshing Foxglove;
+native rendering remains unverified. Archive, installed, and workspace bundle
+SHA-256:
+`bfe45d697c6a0bf3c6fea5da66828b3f236f8838bb110c4ada4a485c9ad36bb4`.
+
+Version 0.0.149 moves MFD Y-axis labels and ticks outside the plot, adds a
+per-graph Y-axis lock, and removes horizontal grid lines other than zero. Lint,
+TypeScript, and 23 focused graph tests passed. A mocked browser checked axis
+placement at two sizes, independent locking and clipping, data loss, pause,
+wheel zoom, and panning. Packaging installed 0.0.149 and reported refreshing
+Foxglove; native rendering remains unverified. Archive, installed, and workspace
+bundle SHA-256:
+`abeb2ee4f71ea22dd0c4b885a446f58ae8ad73c0c21a718e5b84464de946b7e1`.
+
+Version 0.0.148 uses pause/play icons and the dark grey panel background for MFD
+graphs, adds pointer-centered mouse-wheel zoom, and adds roughly 10% Y-axis
+padding with rounded, positioned tick labels. Lint, TypeScript, and 22 focused
+graph tests passed. A mocked browser checked wheel zoom, pause/resume, backgrounds,
+tick positions, and tile sizes. Packaging installed 0.0.148 and reported refreshing
+Foxglove; native rendering remains unverified. Archive, installed, and workspace
+bundle SHA-256:
+`ad3b23c1d274202a2be28ab422365327213ccd36ed942cf62cec37a77b15de2d`.
+
+Version 0.0.147 smooths MFD graph Y-axis transitions, maintains 8 px outer
+padding and tile gaps, and removes top and bottom grid lines. Lint, TypeScript,
+and 20 focused graph tests passed. A mocked browser measured spacing for one to
+three graphs at three sizes and checked scale transitions, outlier containment,
+pause, zoom, and stroke widths. Packaging installed 0.0.147 and reported refreshing
+Foxglove; native rendering remains unverified. Archive, installed, and workspace
+bundle SHA-256:
+`e1d6733c02d93c2d5086abe13084666b28e80905918a517108222d40199ab800`.
+
+Version 0.0.146 targets 25 ms simulated graph updates instead of 250 ms and
+removes the unconfigured Graph 1 manual-value fallback. Lint, TypeScript, and
+22 focused graph tests passed. A mocked browser showed no unconfigured traces
+and 81 points per trace over two seconds across three simulated graphs. Packaging
+installed 0.0.146 and reported refreshing Foxglove; native rendering remains
+unverified. Archive, installed, and workspace bundle SHA-256:
+`bbdb99bed85beeb762eeedb6f331dacf02b0e5d1931b858ec75f0b1fe55f3b1b`.
+
+Version 0.0.145 adds independently selectable simulated gauge signals to each
+MFD graph trace in developer mode. Graph and gauge animation can run separately
+or share a simulation clock. Lint, TypeScript, and 48 focused MFD tests passed.
+A mocked browser checked three four-trace streams, signal selection, pause, and
+gauge synchronization. Packaging installed 0.0.145 and reported refreshing
+Foxglove; native rendering and live-robot values remain unverified. Archive,
+installed, and workspace bundle SHA-256:
+`a5423e58968625c01831efea38683c1f7a17bf728d792d4e4ddf812b9b025697`.
+
+Version 0.0.144 adds up to three MFD graph tiles with four independently colored
+numeric traces each, shared scales, pause, zoom, pan, and cursor values. The saved
+single graph path migrates to the first trace. Graph strokes follow rendered gauge
+width. Lint, TypeScript, and 47 focused MFD tests passed. Mocked browser checks
+covered pause/resume, zoom, pan, cursor, sizing, and gauge-stroke matching at
+three panel sizes; the full-panel preview used a fallback font. Packaging installed
+0.0.144 and reported refreshing Foxglove; native rendering and live-robot values
+remain unverified. Archive, installed, and workspace bundle SHA-256:
+`8b1edf315bb577927cfd17c18904b6cb5500af844cf346c48eb69d7790e7c3b0`.
 
 Version 0.0.143 removes the normal-view command tick and matches both circular
 needle widths and the pivot diameter to the number-box stroke, keeping rounded
@@ -790,8 +1113,8 @@ The existing `.gitignore` excludes dependencies, build output, and `.foxe` archi
 ## Project and design
 
 - Package `rad_ball`, display name **RAD RoboBall Extension**, publisher
-  **Robotics Automation and Design Lab**. At this handoff, `package.json` and the
-  last confirmed local install are 0.0.120. Verify both on each machine.
+  **Robotics Automation and Design Lab**. The latest confirmed local install is
+  listed in the end-of-session status; verify it and `package.json` on each machine.
 - `src/index.ts` registers `ESTOP`, `CONTROLLER`, `BATTERY`, `ODRIVE`, and `MFD`.
 - Panels use React, TypeScript, and the Foxglove extension SDK. The visual language
   uses a dark background, 8 px outer padding and gaps, 4 px card padding, text that
@@ -838,10 +1161,53 @@ Endpoint labels are not squeezed; exceptionally long labels may extend beyond th
 gauge area. Split-view focused circular gauges reserve fixed extra endpoint space;
 focused bars center their title and number box vertically in both section layouts.
 Both kinds of focus are transient, and the carousel stays available.
-The graph shows one configurable
-numeric message path with transient ten-second history. Its label, mode, topic
-paths, temperature unit, and font size are saved. History resets on a seek or
-graph topic change; missing and invalid data are not shown as zero.
+The graph page supports one to three vertically tiled graphs, configured in Robot
+State Graphs settings. Each graph has up to four numeric message paths with
+independently selected colors, titles, display-only unit labels, and a shared,
+automatic Y scale including zero. Blank titles fall back to Trace 1 through Trace 4.
+The former saved graph path migrates to Graph 1 Trace 1; the old graph label is
+retained in saved state but is no longer displayed. Rounded approximate Y bounds
+are fixed at the plot's top-left and bottom-left corners; no Y tick marks are
+shown. Colored trace titles sit along the top; there is no overall graph title,
+latest readout, or time labels. Tiles use the panel's dark grey background, with 8 px outer padding and
+gaps between tiles. The automatic Y scale eases toward rounded bounds with about
+10% of the zero-inclusive data span added on each side before rounding outward;
+it expands immediately when necessary to keep visible data in range. Only the white zero line is
+drawn across a plot; it is omitted when on a plot edge.
+Trace, zero and cursor strokes match the rendered circular gauge
+stroke; when the gauge section is hidden the last measured width is retained.
+Each graph has independent pause/play and Y-axis lock icons, zoom in/out, and
+reset controls. The transient lock freezes the current displayed Y range without
+pausing samples; values outside it are clipped. It can be engaged when a range is
+available, persists through data loss, and unlock restores automatic scaling. A
+graph remount (such as a path or simulation change, seek, manual mode change, or
+leaving the graph page) resets the lock.
+Mouse-wheel zoom is centered on the pointer where history limits permit. Drag
+inside a zoomed graph to pan; hover for each trace's nearest sample value and unit
+within three seconds of the cursor (not interpolation). Pause freezes a snapshot of that graph
+while the background history continues recording; resume returns to current
+history. Zoom and pan are bounded to the snapshot's or live view's ten-second
+window. This is not the native Foxglove Plot panel and does not provide longer
+history or all its features. History is transient, limited to one sample per
+25 ms bucket per trace, and resets on a seek, graph path change, or manual-mode
+change. Invalid samples break their own trace and are indicated; gaps over three
+seconds are not joined. Missing or invalid data are not shown as zero. Developer
+mode offers four manual trace values shared by the same trace positions across
+graphs; a manual trace is shown only when its message path is configured.
+Developer > Animate Graphs independently streams the existing animated gauge
+simulation in manual mode at a 25 ms target interval, even when the trace has no topic path. Each graph's
+four simulated signals are selectable in the Developer settings, including Off,
+speed, measured angle, angle command, temperature, CPU temperature, gear,
+pressure, voltage, and current. Defaults are speed, angle, temperature, and
+pressure; each trace can be independently changed or disabled. Simulated
+traces use the selected signal's base unit in the cursor readout instead of the
+configured trace unit label. Simulation uses mph, degrees, Celsius, psi, V, and A, regardless of gauge
+display units; it is not live telemetry. The graph and gauge simulations share
+a clock when both are enabled, but can be enabled independently. Switching
+graph simulation or changing its selections clears transient graph history;
+live topic paths, colors, and manual values are preserved. When manual mode is
+off, the graph simulation settings have no effect on subscriptions or data.
+Graph count, paths, colors, page mode, gauge settings and font size are saved.
 
 The following are the default gauge paths and display scales:
 

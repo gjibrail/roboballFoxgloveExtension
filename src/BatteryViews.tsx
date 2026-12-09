@@ -4,6 +4,7 @@ import { FitText } from "./ESTOPPanel";
 import { formatBmsTime, storedBatteryEventName } from "./batteryHistory";
 import { BatteryDiagnostics, BatteryTelemetry } from "./batteryMessages";
 import { batterySettings, settingText } from "./batteryRegisters";
+import { formatLiveNumber } from "./liveNumber";
 import {
   MEASUREMENT_SECONDARY_COLOR,
   TemperatureUnit,
@@ -102,7 +103,7 @@ type ReadoutProps = {
   value?: number | string;
   unit?: string;
   invalid?: boolean;
-  decimalPlaces?: number;
+  discrete?: boolean;
   color?: string;
   uniform?: boolean;
   useNumericFont?: boolean;
@@ -118,9 +119,9 @@ function readoutDisplay({
   value,
   unit = "",
   invalid = false,
-  decimalPlaces,
+  discrete = false,
   temperatureUnit = "\u00b0C",
-}: Pick<ReadoutProps, "value" | "unit" | "invalid" | "decimalPlaces" | "temperatureUnit">): {
+}: Pick<ReadoutProps, "value" | "unit" | "invalid" | "discrete" | "temperatureUnit">): {
   numeric: boolean;
   text: string;
   unit: string;
@@ -128,8 +129,6 @@ function readoutDisplay({
   const conversion = measurementUnitConversion(unit === "C" ? temperatureUnit : undefined);
   const displayedValue =
     typeof value === "number" ? value * conversion.scale + conversion.offset : value;
-  const precision =
-    decimalPlaces ?? (unit === "V" || unit === "A" ? 2 : unit === "C" ? 1 : undefined);
   const numeric = typeof displayedValue === "number" && !invalid;
   return {
     numeric,
@@ -138,9 +137,9 @@ function readoutDisplay({
       : value === "disconnected"
         ? "N/A"
         : typeof displayedValue === "number"
-          ? precision == undefined
-            ? String(Number(displayedValue.toFixed(3)))
-            : Number(displayedValue.toFixed(precision)).toFixed(precision)
+          ? discrete
+            ? String(displayedValue)
+            : formatLiveNumber(displayedValue)
           : batteryTitleCase(displayedValue ?? "--"),
     unit: numeric ? (unit === "C" ? temperatureUnit : unit) : "",
   };
@@ -152,7 +151,7 @@ function Readout({
   value,
   unit = "",
   invalid = false,
-  decimalPlaces,
+  discrete,
   color = "#fff",
   uniform = false,
   useNumericFont = false,
@@ -175,7 +174,7 @@ function Readout({
     value,
     unit,
     invalid,
-    decimalPlaces,
+    discrete,
     temperatureUnit,
   });
   const valueText = (
@@ -273,10 +272,7 @@ function Readout({
   );
 }
 
-type LiveReading = Pick<
-  ReadoutProps,
-  "name" | "value" | "unit" | "invalid" | "color" | "decimalPlaces"
->;
+type LiveReading = Pick<ReadoutProps, "name" | "value" | "unit" | "invalid" | "color">;
 
 function LiveReadoutCard({
   title,
@@ -463,7 +459,6 @@ export function BatteryLiveReadouts({
           name: "SOC",
           value: telemetry?.soc,
           unit: "%",
-          decimalPlaces: 0,
           invalid: invalid("soc"),
         },
         {
@@ -816,6 +811,7 @@ function BatteryStatistics({
               : statistic.value
           }
           unit={statistic.unit}
+          discrete={statistic.name.endsWith(" Count")}
           fontSize={sharedFontSize}
           rowHeight={fontSize * 1.5}
           unitWidth={Math.max(24, fontSize * 2)}

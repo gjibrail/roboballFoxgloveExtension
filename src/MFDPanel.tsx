@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import { DevModeRibbon, FitText, parseMessagePath } from "./ESTOPPanel";
 import {
   MAX_MFD_TICKS,
+  GAUGE_STROKE_WIDTH,
   MFD_GAUGE_CHOICES,
   MFDGaugeChoice,
   MFDGaugeDatum,
@@ -21,13 +22,20 @@ import {
   MFDVerticalGauges,
   validMFDTickCount,
 } from "./MFDGauges";
-import { MFDGraphSample, MFDLeft, MFDLeftMode } from "./MFDLeft";
+import { MFDLeft, MFDLeftMode } from "./MFDLeft";
 import { useBundledFont } from "./bundledFonts";
 import {
+  MFDGraphConfig,
+  MFD_GRAPH_COUNT,
+  MFD_GRAPH_MAX_WINDOW_MS,
+  MFD_TRACE_COUNT,
+  mfdGraphBarHeight,
+  savedMFDGraphs,
+} from "./mfdGraph";
+import {
   mfdLinearSpeedMph,
-  mfdStableAngleReadout,
   mfdSpeed,
-  mfdStableReadout,
+  mfdStableLiveReadout,
   mfdTemperature,
   mfdTruePressure,
   readMFDGaugeNumber,
@@ -40,8 +48,14 @@ import {
   mfdRoundedRange,
   savedMFDRanges,
 } from "./mfdRanges";
-import { sampleMFDGauges } from "./mfdSimulation";
-import { GraphSample, appendGraphSample } from "./odriveGraph";
+import {
+  MFD_GRAPH_SIMULATION_OPTIONS,
+  MFDGraphSimulationSource,
+  sampleMFDGauges,
+  sampleMFDGraphSignals,
+  savedMFDGraphSimulationSources,
+} from "./mfdSimulation";
+import { GRAPH_SAMPLE_INTERVAL_MS, GraphSample, appendGraphSample } from "./odriveGraph";
 import { panelSubtitleFontSize } from "./odriveNumber";
 
 type RoboBallNumber = "2" | "3" | "4";
@@ -111,6 +125,8 @@ type PanelConfig = {
   mode: MFDLeftMode;
   graphPath: string;
   graphLabel: string;
+  graphCount: number;
+  graphs: MFDGraphConfig[];
   cpuTempPath: string;
   gearPath: string;
   tempPath: string;
@@ -132,9 +148,16 @@ type PanelConfig = {
   pressureMode: "pressure" | "true";
   gaugeSlots: MFDGaugeChoice[];
   fontSize: number;
+  gaugeScalePercent: number;
   manualMode: boolean;
   simulateGauges: boolean;
+  simulateGraphs: boolean;
+  showGraphAlignmentBounds: boolean;
+  simulatedGraphSources: MFDGraphSimulationSource[][];
   manualGraph: number;
+  manualGraph2: number;
+  manualGraph3: number;
+  manualGraph4: number;
   manualCpuTemp: number;
   manualGear: string;
   manualTemp: number;
@@ -149,9 +172,11 @@ type PanelConfig = {
 };
 
 const defaults: PanelConfig = {
-  mode: "navigation",
+  mode: "graph",
   graphPath: "",
   graphLabel: "ROBOT STATE",
+  graphCount: 3,
+  graphs: savedMFDGraphs(undefined, undefined),
   cpuTempPath: "/cpu_temp.temperature",
   gearPath: "/joy/drive_gear.data",
   tempPath: "/vectornav/temperature.temperature",
@@ -173,9 +198,16 @@ const defaults: PanelConfig = {
   pressureMode: "pressure",
   gaugeSlots: defaultSlots,
   fontSize: 26,
+  gaugeScalePercent: 100,
   manualMode: false,
   simulateGauges: false,
+  simulateGraphs: false,
+  showGraphAlignmentBounds: false,
+  simulatedGraphSources: savedMFDGraphSimulationSources(undefined),
   manualGraph: 25,
+  manualGraph2: 20,
+  manualGraph3: 15,
+  manualGraph4: 10,
   manualCpuTemp: 40,
   manualGear: "0",
   manualTemp: 20,
@@ -189,8 +221,7 @@ const defaults: PanelConfig = {
   manualCurrent: 35,
 };
 
-type GraphStatus = "unconfigured" | "waiting" | "invalid" | "ready";
-type GraphView = { samples: MFDGraphSample[]; now: number; status: GraphStatus };
+type GraphView = { samples: GraphSample[][]; now: number };
 type GaugeReading = number | "unconfigured" | "waiting" | "invalid" | "stale";
 type GaugeSourceKey =
   | Exclude<MFDGaugeKey, "angle">
@@ -237,13 +268,8 @@ function emptyGaugeReadings(paths: GaugePaths): Record<GaugeSourceKey, GaugeRead
     current: paths.current ? "waiting" : "unconfigured",
   };
 }
-const emptyGraph = (status: GraphStatus): GraphView => ({ samples: [], now: 0, status });
-const graphStatusLabels: Record<GraphStatus, string> = {
-  unconfigured: "GRAPH TOPIC NOT CONFIGURED",
-  waiting: "WAITING FOR DATA",
-  invalid: "INVALID GRAPH DATA",
-  ready: "",
-};
+const emptyGraphSamples = (): GraphSample[][] =>
+  Array.from({ length: MFD_GRAPH_COUNT * MFD_TRACE_COUNT }, () => []);
 
 function initialConfig(initialState: unknown): PanelConfig {
   const saved =
@@ -268,9 +294,19 @@ function initialConfig(initialState: unknown): PanelConfig {
         : defaults.angleMode;
   const pressureMode = saved.pressureMode === "true" ? "true" : "pressure";
   return {
-    mode: saved.mode === "graph" ? "graph" : "navigation",
+    mode: saved.mode === "graph" || saved.mode === "navigation" ? saved.mode : defaults.mode,
     graphPath: text(saved.graphPath, defaults.graphPath),
     graphLabel: text(saved.graphLabel, defaults.graphLabel),
+    graphCount:
+      typeof saved.graphCount === "number" &&
+      Number.isInteger(saved.graphCount) &&
+      saved.graphCount >= 1 &&
+      saved.graphCount <= MFD_GRAPH_COUNT
+        ? saved.graphCount
+        : typeof saved.graphPath === "string"
+          ? 1
+          : defaults.graphCount,
+    graphs: savedMFDGraphs(saved.graphs, saved.graphPath),
     cpuTempPath: text(saved.cpuTempPath, defaults.cpuTempPath),
     gearPath: text(saved.gearPath, defaults.gearPath),
     tempPath: text(saved.tempPath, defaults.tempPath),
@@ -295,10 +331,28 @@ function initialConfig(initialState: unknown): PanelConfig {
     pressureMode,
     gaugeSlots: savedSlots(saved.gaugeSlots, angleMode, pressureMode),
     fontSize: Math.min(36, Math.max(12, number(saved.fontSize, defaults.fontSize))),
+    gaugeScalePercent:
+      typeof saved.gaugeScalePercent === "number" &&
+      Number.isInteger(saved.gaugeScalePercent) &&
+      saved.gaugeScalePercent >= 75 &&
+      saved.gaugeScalePercent <= 125 &&
+      saved.gaugeScalePercent % 5 === 0
+        ? saved.gaugeScalePercent
+        : defaults.gaugeScalePercent,
     manualMode: typeof saved.manualMode === "boolean" ? saved.manualMode : defaults.manualMode,
     simulateGauges:
       typeof saved.simulateGauges === "boolean" ? saved.simulateGauges : defaults.simulateGauges,
+    simulateGraphs:
+      typeof saved.simulateGraphs === "boolean" ? saved.simulateGraphs : defaults.simulateGraphs,
+    showGraphAlignmentBounds:
+      typeof saved.showGraphAlignmentBounds === "boolean"
+        ? saved.showGraphAlignmentBounds
+        : defaults.showGraphAlignmentBounds,
+    simulatedGraphSources: savedMFDGraphSimulationSources(saved.simulatedGraphSources),
     manualGraph: number(saved.manualGraph, defaults.manualGraph),
+    manualGraph2: number(saved.manualGraph2, defaults.manualGraph2),
+    manualGraph3: number(saved.manualGraph3, defaults.manualGraph3),
+    manualGraph4: number(saved.manualGraph4, defaults.manualGraph4),
     manualCpuTemp: number(saved.manualCpuTemp, defaults.manualCpuTemp),
     manualGear: text(saved.manualGear, defaults.manualGear),
     manualTemp: number(saved.manualTemp, defaults.manualTemp),
@@ -315,11 +369,12 @@ function initialConfig(initialState: unknown): PanelConfig {
 
 function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement {
   const [config, setConfig] = useState(() => initialConfig(context.initialState));
-  const [graph, setGraph] = useState<GraphView>(() => emptyGraph("unconfigured"));
+  const [graph, setGraph] = useState<GraphView>(() => ({ samples: emptyGraphSamples(), now: 0 }));
   const [simulationElapsed, setSimulationElapsed] = useState(0);
   const [focusedGauge, setFocusedGauge] = useState<MFDGaugeKey | number>();
   const [focusedSection, setFocusedSection] = useState<"left" | "gauges">();
   const [wideGaugeSection, setWideGaugeSection] = useState(false);
+  const [graphLineWidth, setGraphLineWidth] = useState(GAUGE_STROKE_WIDTH);
   const gaugeSection = useRef<HTMLElement>(null);
   const [seekVersion, setSeekVersion] = useState(0);
   const [stableReadouts, setStableReadouts] = useState<{
@@ -341,13 +396,43 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
     voltage: "waiting",
     current: "waiting",
   });
-  const history = useRef<GraphSample[]>([]);
+  const history = useRef<GraphSample[][]>(emptyGraphSamples());
+  const simulationStart = useRef(0);
   const gaugeTimers = useRef<Partial<Record<GaugeSourceKey, ReturnType<typeof setTimeout>>>>({});
   const pendingDone = useRef<{ version: number; done: () => void }[]>([]);
   const nextVersion = useRef(0);
   const [renderVersion, setRenderVersion] = useState(0);
   const fontFamily = useBundledFont(context.panelElement.ownerDocument, "label");
   const numberFontFamily = useBundledFont(context.panelElement.ownerDocument, "numeric");
+  const gaugeControlSize = mfdGraphBarHeight(config.fontSize);
+  const [gaugeControlDimensions, setGaugeControlDimensions] = useState({
+    width: gaugeControlSize,
+    height: gaugeControlSize,
+  });
+  useLayoutEffect(() => {
+    const container = gaugeSection.current?.parentElement;
+    if (!container) {
+      return;
+    }
+    const measure = (): void => {
+      const graphBar = container.querySelector<HTMLElement>('[data-mfd-graph-bar="top"]');
+      const graphControl = graphBar?.querySelector<HTMLButtonElement>(
+        '[data-graph-corner="right"] button',
+      );
+      const bounds = graphControl?.getBoundingClientRect();
+      const width = bounds?.width ?? gaugeControlSize;
+      const height = graphBar?.getBoundingClientRect().height ?? gaugeControlSize;
+      setGaugeControlDimensions((current) =>
+        current.width === width && current.height === height ? current : { width, height },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+    };
+  }, [gaugeControlSize, config.mode, config.graphCount, focusedSection]);
   useLayoutEffect(() => {
     const section = gaugeSection.current;
     if (focusedSection !== "gauges" || !section) {
@@ -363,6 +448,35 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
       observer.disconnect();
     };
   }, [focusedSection]);
+  useLayoutEffect(() => {
+    const section = gaugeSection.current;
+    if (!section) {
+      return;
+    }
+    const measure = (): void => {
+      const ring = section.querySelector<SVGGraphicsElement>("[data-mfd-ring]");
+      const transform = ring?.getScreenCTM();
+      if (transform && Number.isFinite(transform.a) && transform.a !== 0) {
+        setGraphLineWidth(Math.abs(transform.a) * GAUGE_STROKE_WIDTH);
+      }
+    };
+    let frame = 0;
+    const scheduleMeasure = (): void => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
+    const observer = new ResizeObserver(scheduleMeasure);
+    observer.observe(section);
+    const ring = section.querySelector<SVGGraphicsElement>("[data-mfd-ring]");
+    if (ring?.ownerSVGElement) {
+      observer.observe(ring.ownerSVGElement);
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [focusedSection, focusedGauge, config.gaugeScalePercent]);
   const gaugePaths = useMemo<GaugePaths>(
     () => ({
       cpuTemp: parseMessagePath(config.cpuTempPath.trim()),
@@ -392,6 +506,16 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
     ],
   );
   const activeGaugeKeys = gaugeKeys;
+  const graphPathKey = JSON.stringify(config.graphs.map((item) => item.paths));
+  const graphSimulationKey =
+    config.manualMode && config.simulateGraphs ? JSON.stringify(config.simulatedGraphSources) : "";
+  const graphPaths = useMemo(
+    () =>
+      (JSON.parse(graphPathKey) as string[][]).flatMap((paths) =>
+        paths.map((path) => parseMessagePath(path.trim())),
+      ),
+    [graphPathKey],
+  );
   const clearGaugeTimers = useCallback(() => {
     for (const timer of Object.values(gaugeTimers.current)) {
       clearTimeout(timer);
@@ -400,12 +524,94 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
   }, []);
 
   const actionHandler = useCallback((action: SettingsTreeAction) => {
-    if (action.action !== "update") {
+    if (action.action === "perform-node-action") {
+      if (action.payload.path[0] === "graph" && action.payload.id === "restore-standard-graphs") {
+        setConfig((current) => ({
+          ...current,
+          graphCount: MFD_GRAPH_COUNT,
+          graphs: savedMFDGraphs(undefined, undefined),
+          simulatedGraphSources: savedMFDGraphSimulationSources(undefined),
+        }));
+      }
       return;
     }
     const key = action.payload.path[1];
     const { value } = action.payload;
-    if (action.payload.path[0] === "slots") {
+    if (action.payload.path[0] === "developer" && key?.startsWith("graphSimulation") === true) {
+      const graphIndex = Number(key.slice("graphSimulation".length)) - 1;
+      const traceKey = action.payload.path[2];
+      const match = traceKey?.match(/^trace([0-3])$/);
+      const source = MFD_GRAPH_SIMULATION_OPTIONS.find((option) => option.value === value)?.value;
+      if (
+        !Number.isInteger(graphIndex) ||
+        graphIndex < 0 ||
+        graphIndex >= MFD_GRAPH_COUNT ||
+        !match ||
+        !source
+      ) {
+        return;
+      }
+      const traceIndex = Number(match[1]);
+      setConfig((current) => ({
+        ...current,
+        simulatedGraphSources: current.simulatedGraphSources.map((traces, index) =>
+          index === graphIndex
+            ? traces.map((item, trace) => (trace === traceIndex ? source : item))
+            : traces,
+        ),
+      }));
+    } else if (action.payload.path[0] === "graph" && key === "graphCount") {
+      const count = typeof value === "string" ? Number(value) : value;
+      if (typeof count === "number" && Number.isInteger(count) && count >= 1 && count <= 3) {
+        setConfig((current) => ({ ...current, graphCount: count }));
+      }
+    } else if (
+      /^graph[1-3]$/.test(action.payload.path[0] ?? "") &&
+      key === "title" &&
+      typeof value === "string"
+    ) {
+      const graphIndex = Number(action.payload.path[0]!.slice(5)) - 1;
+      setConfig((current) => ({
+        ...current,
+        graphs: current.graphs.map((graphConfig, index) =>
+          index === graphIndex ? { ...graphConfig, title: value } : graphConfig,
+        ),
+      }));
+    } else if (action.payload.path[0]?.startsWith("graph") === true && key != undefined) {
+      const graphIndex = Number(action.payload.path[0].slice(5)) - 1;
+      const match = /^(path|color|title|unit)([0-3])$/.exec(key);
+      if (
+        graphIndex < 0 ||
+        graphIndex >= MFD_GRAPH_COUNT ||
+        !Number.isInteger(graphIndex) ||
+        !match ||
+        typeof value !== "string"
+      ) {
+        return;
+      }
+      const field =
+        match[1] === "path"
+          ? "paths"
+          : match[1] === "color"
+            ? "colors"
+            : match[1] === "title"
+              ? "titles"
+              : "units";
+      const traceIndex = Number(match[2]);
+      setConfig((current) => ({
+        ...current,
+        graphs: current.graphs.map((graphConfig, index) =>
+          index === graphIndex
+            ? {
+                ...graphConfig,
+                [field]: graphConfig[field].map((item, trace) =>
+                  trace === traceIndex ? value : item,
+                ),
+              }
+            : graphConfig,
+        ),
+      }));
+    } else if (action.payload.path[0] === "slots") {
       const index = Number(key);
       const choice = MFD_GAUGE_CHOICES.find((option) => option.value === value)?.value;
       if (key == undefined || !Number.isInteger(index) || index < 0 || index >= 6 || !choice) {
@@ -472,11 +678,20 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
       typeof value === "string"
     ) {
       setConfig((current) => ({ ...current, [key]: value }));
-    } else if ((key === "manualMode" || key === "simulateGauges") && typeof value === "boolean") {
+    } else if (
+      (key === "manualMode" ||
+        key === "simulateGauges" ||
+        key === "simulateGraphs" ||
+        key === "showGraphAlignmentBounds") &&
+      typeof value === "boolean"
+    ) {
       setConfig((current) => ({ ...current, [key]: value }));
     } else if (
       (key === "fontSize" ||
         key === "manualGraph" ||
+        key === "manualGraph2" ||
+        key === "manualGraph3" ||
+        key === "manualGraph4" ||
         key === "manualCpuTemp" ||
         key === "manualTemp" ||
         key === "manualAngle" ||
@@ -583,17 +798,78 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
           },
         },
         graph: {
-          label: "Robot State Graph",
-          fields: {
-            graphPath: {
-              label: "Numeric Message Path",
-              input: "messagepath",
-              value: config.graphPath,
-              help: "Choose a numeric field. History is transient and covers ten seconds.",
+          label: "Robot State Graphs",
+          actions: [
+            {
+              type: "action",
+              id: "restore-standard-graphs",
+              label: "Restore standard graphs (replaces graph settings)",
+              display: "inline",
             },
-            graphLabel: { label: "Graph Label", input: "string", value: config.graphLabel },
+          ],
+          fields: {
+            graphCount: {
+              label: "Number of Graphs",
+              input: "select",
+              value: String(config.graphCount),
+              options: [1, 2, 3].map((count) => ({ label: String(count), value: String(count) })),
+            },
           },
         },
+        ...Object.fromEntries(
+          config.graphs.map((graphConfig, index) => [
+            `graph${index + 1}`,
+            {
+              label: `Graph ${index + 1}${graphConfig.title ? `: ${graphConfig.title}` : ""}`,
+              defaultExpansionState: "collapsed" as const,
+              fields: {
+                title: {
+                  label: "Graph Title",
+                  input: "string",
+                  value: graphConfig.title,
+                },
+                ...Object.fromEntries(
+                  graphConfig.paths.flatMap((path, trace): [string, SettingsTreeField][] => [
+                    [
+                      `path${trace}`,
+                      {
+                        label: `Trace ${trace + 1} Message Path`,
+                        input: "messagepath",
+                        value: path,
+                        help: "Numeric field; all traces in this graph share an automatic scale.",
+                      },
+                    ],
+                    [
+                      `color${trace}`,
+                      {
+                        label: `Trace ${trace + 1} Color`,
+                        input: "rgb",
+                        value: graphConfig.colors[trace],
+                      },
+                    ],
+                    [
+                      `title${trace}`,
+                      {
+                        label: `Trace ${trace + 1} Title`,
+                        input: "string",
+                        value: graphConfig.titles[trace],
+                      },
+                    ],
+                    [
+                      `unit${trace}`,
+                      {
+                        label: `Trace ${trace + 1} Unit`,
+                        input: "string",
+                        value: graphConfig.units[trace],
+                        help: "Display label only; no conversion. Simulated signals use their own base units.",
+                      },
+                    ],
+                  ]),
+                ),
+              },
+            },
+          ]),
+        ),
         gauges: {
           label: "Gauge Topics",
           fields: {
@@ -667,7 +943,38 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
               value: config.simulateGauges,
               help: "In manual mode, animate simulated values, including above-range examples on the default scales.",
             },
-            manualGraph: { label: "Graph Value", input: "number", value: config.manualGraph },
+            simulateGraphs: {
+              label: "Animate Graphs",
+              input: "boolean",
+              value: config.simulateGraphs,
+              help: "In manual mode, stream the selected simulated gauge signals instead of manual graph values. No topic paths are required.",
+            },
+            showGraphAlignmentBounds: {
+              label: "Show Graph Alignment Bounds",
+              input: "boolean",
+              value: config.showGraphAlignmentBounds,
+              help: "Outline both graph bars and all four reserved trace title/value slots in magenta without changing their layout. Works with live or manual data.",
+            },
+            manualGraph: {
+              label: "Graph Trace 1 Value",
+              input: "number",
+              value: config.manualGraph,
+            },
+            manualGraph2: {
+              label: "Graph Trace 2 Value",
+              input: "number",
+              value: config.manualGraph2,
+            },
+            manualGraph3: {
+              label: "Graph Trace 3 Value",
+              input: "number",
+              value: config.manualGraph3,
+            },
+            manualGraph4: {
+              label: "Graph Trace 4 Value",
+              input: "number",
+              value: config.manualGraph4,
+            },
             manualCpuTemp: {
               label: "CPU Temperature",
               input: "number",
@@ -708,16 +1015,38 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
             manualVoltage: { label: "Bus Voltage", input: "number", value: config.manualVoltage },
             manualCurrent: { label: "Bus Current", input: "number", value: config.manualCurrent },
           },
+          children: Object.fromEntries(
+            config.simulatedGraphSources.map((sources, graphIndex) => [
+              `graphSimulation${graphIndex + 1}`,
+              {
+                label: `Graph ${graphIndex + 1} Simulated Signals`,
+                defaultExpansionState: "collapsed" as const,
+                fields: Object.fromEntries(
+                  sources.map((source, traceIndex) => [
+                    `trace${traceIndex}`,
+                    {
+                      label: `Trace ${traceIndex + 1}`,
+                      input: "select" as const,
+                      value: source,
+                      options: MFD_GRAPH_SIMULATION_OPTIONS.map(({ label, value }) => ({
+                        label,
+                        value,
+                      })),
+                    },
+                  ]),
+                ),
+              },
+            ]),
+          ),
         },
       },
     });
   }, [actionHandler, config, context, rangeInputError, tickInputError]);
 
   useEffect(() => {
-    const path = parseMessagePath(config.graphPath.trim());
-    history.current = [];
-    setGraph(emptyGraph(path ? "waiting" : "unconfigured"));
-  }, [config.graphPath, config.manualMode]);
+    history.current = emptyGraphSamples();
+    setGraph({ samples: emptyGraphSamples(), now: 0 });
+  }, [graphPathKey, graphSimulationKey, config.manualMode]);
 
   useEffect(() => {
     clearGaugeTimers();
@@ -726,14 +1055,14 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
   }, [gaugePaths, config.manualMode, clearGaugeTimers]);
 
   useEffect(() => {
-    const graphPath = parseMessagePath(config.graphPath.trim());
     const topics = new Set(
-      [graphPath, ...activeGaugeKeys.map((key) => gaugePaths[key])].flatMap((path) =>
-        path ? [path.topic] : [],
-      ),
+      [
+        ...graphPaths.slice(0, config.graphCount * MFD_TRACE_COUNT),
+        ...activeGaugeKeys.map((key) => gaugePaths[key]),
+      ].flatMap((path) => (path ? [path.topic] : [])),
     );
     context.subscribe(config.manualMode ? [] : [...topics].map((topic) => ({ topic })));
-  }, [config.graphPath, config.manualMode, context, gaugePaths, activeGaugeKeys]);
+  }, [graphPaths, config.graphCount, config.manualMode, context, gaugePaths, activeGaugeKeys]);
 
   useLayoutEffect(() => {
     const completed = pendingDone.current.filter(({ version }) => version <= renderVersion);
@@ -744,18 +1073,16 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
   }, [renderVersion]);
 
   useLayoutEffect(() => {
-    const path = parseMessagePath(config.graphPath.trim());
     const onRender: NonNullable<PanelExtensionContext["onRender"]> = (renderState, done) => {
       if (!config.manualMode) {
         if (renderState.didSeek === true) {
-          history.current = [];
+          history.current = emptyGraphSamples();
           clearGaugeTimers();
           setSeekVersion((current) => current + 1);
         }
         const gaugeUpdates: Partial<Record<GaugeSourceKey, GaugeReading>> = {};
         let latestTime: number | undefined;
-        let status: GraphStatus | undefined =
-          renderState.didSeek === true ? (path ? "waiting" : "unconfigured") : undefined;
+        let changedGraph = renderState.didSeek === true;
         for (const event of renderState.currentFrame ?? []) {
           for (const key of activeGaugeKeys) {
             const gaugePath = gaugePaths[key];
@@ -780,19 +1107,25 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
               }, gaugeStaleMs);
             }
           }
-          if (path?.topic !== event.topic) {
-            continue;
-          }
           const time = event.receiveTime.sec * 1000 + event.receiveTime.nsec / 1e6;
-          const value = readMFDNumber(event.message, path.fields);
-          if (value == undefined || !Number.isFinite(time)) {
-            history.current = [];
-            status = "invalid";
-            continue;
-          }
-          history.current = appendGraphSample(history.current, { time, values: { value } });
-          latestTime = time;
-          status = "ready";
+          graphPaths.slice(0, config.graphCount * MFD_TRACE_COUNT).forEach((path, index) => {
+            if (path?.topic !== event.topic || !Number.isFinite(time)) {
+              return;
+            }
+            const value = readMFDNumber(event.message, path.fields);
+            const last = history.current[index]![history.current[index]!.length - 1];
+            history.current[index] = appendGraphSample(
+              history.current[index]!,
+              {
+                time,
+                values: { value: value ?? NaN },
+                breakBefore: last != undefined && !Number.isFinite(last.values.value),
+              },
+              MFD_GRAPH_MAX_WINDOW_MS,
+            );
+            latestTime = time;
+            changedGraph = true;
+          });
         }
         if (renderState.didSeek === true || Object.keys(gaugeUpdates).length > 0) {
           setGaugeReadings((current) => ({
@@ -803,15 +1136,10 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
         const time = renderState.currentTime
           ? renderState.currentTime.sec * 1000 + renderState.currentTime.nsec / 1e6
           : latestTime;
-        if (status != undefined || (time != undefined && Number.isFinite(time))) {
-          const samples = history.current.flatMap((entry) => {
-            const value = entry.values.value;
-            return typeof value === "number" ? [{ time: entry.time, value }] : [];
-          });
+        if (changedGraph || (time != undefined && Number.isFinite(time))) {
           setGraph((current) => ({
-            samples,
+            samples: [...history.current],
             now: time != undefined && Number.isFinite(time) ? time : current.now,
-            status: status ?? current.status,
           }));
         }
       }
@@ -828,7 +1156,15 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
         context.onRender = undefined;
       }
     };
-  }, [config.graphPath, config.manualMode, context, gaugePaths, activeGaugeKeys, clearGaugeTimers]);
+  }, [
+    graphPaths,
+    config.graphCount,
+    config.manualMode,
+    context,
+    gaugePaths,
+    activeGaugeKeys,
+    clearGaugeTimers,
+  ]);
 
   useLayoutEffect(
     () => () => {
@@ -839,38 +1175,21 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
     [],
   );
 
+  const animateSimulation = config.manualMode && (config.simulateGauges || config.simulateGraphs);
   useEffect(() => {
-    if (!config.manualMode) {
-      return;
+    if (animateSimulation) {
+      simulationStart.current = performance.now();
     }
-    const sample = (): void => {
-      const now = Date.now();
-      history.current = appendGraphSample(history.current, {
-        time: now,
-        values: { value: config.manualGraph },
-      });
-      const samples = history.current.flatMap((entry) => {
-        const value = entry.values.value;
-        return typeof value === "number" ? [{ time: entry.time, value }] : [];
-      });
-      setGraph({ samples, now, status: "ready" });
-    };
-    sample();
-    const timer = setInterval(sample, 250);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [config.manualGraph, config.manualMode]);
+  }, [animateSimulation]);
 
   useEffect(() => {
     if (!config.manualMode || !config.simulateGauges) {
       setSimulationElapsed(0);
       return;
     }
-    const start = performance.now();
     let frame = 0;
     const animate = (now: number): void => {
-      setSimulationElapsed(now - start);
+      setSimulationElapsed(now - simulationStart.current);
       frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);
@@ -878,6 +1197,64 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
       cancelAnimationFrame(frame);
     };
   }, [config.manualMode, config.simulateGauges]);
+
+  useEffect(() => {
+    if (
+      !config.manualMode ||
+      (config.simulateGraphs
+        ? config.simulatedGraphSources.every((traces) =>
+            traces.every((source) => source === "none"),
+          )
+        : graphPaths.every((path) => path == undefined))
+    ) {
+      return;
+    }
+    const sample = (): void => {
+      const now = Date.now();
+      const simulation = config.simulateGraphs
+        ? sampleMFDGraphSignals(performance.now() - simulationStart.current)
+        : undefined;
+      const values = [
+        config.manualGraph,
+        config.manualGraph2,
+        config.manualGraph3,
+        config.manualGraph4,
+      ];
+      history.current = history.current.map((samples, index) => {
+        const traceIndex = index % MFD_TRACE_COUNT;
+        const source =
+          config.simulatedGraphSources[Math.floor(index / MFD_TRACE_COUNT)]![traceIndex]!;
+        if (simulation ? source === "none" : !graphPaths[index]) {
+          return samples;
+        }
+        return appendGraphSample(
+          samples,
+          {
+            time: now,
+            values: {
+              value: simulation && source !== "none" ? simulation[source] : values[traceIndex],
+            },
+          },
+          MFD_GRAPH_MAX_WINDOW_MS,
+        );
+      });
+      setGraph({ samples: history.current, now });
+    };
+    sample();
+    const timer = setInterval(sample, config.simulateGraphs ? GRAPH_SAMPLE_INTERVAL_MS : 250);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [
+    config.manualGraph,
+    config.manualGraph2,
+    config.manualGraph3,
+    config.manualGraph4,
+    config.manualMode,
+    config.simulateGraphs,
+    config.simulatedGraphSources,
+    graphPaths,
+  ]);
 
   const simulation =
     config.manualMode && config.simulateGauges ? sampleMFDGauges(simulationElapsed) : undefined;
@@ -1140,16 +1517,7 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
     for (const [index, key] of readoutKeys.entries()) {
       const value = inputs[index];
       if (value != undefined && Number.isFinite(value)) {
-        next[key] =
-          key === "gear"
-            ? value
-            : key === "drive" || key === "steer" || key === "driveCommand" || key === "steerCommand"
-              ? mfdStableAngleReadout(value, previous[key], config.angleUnit)
-              : mfdStableReadout(
-                  value,
-                  previous[key],
-                  key === "pressure" || key === "truePressure" ? 2 : 1,
-                );
+        next[key] = key === "gear" ? value : mfdStableLiveReadout(value, previous[key]);
       }
     }
     if (
@@ -1338,13 +1706,31 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
         {focusedSection !== "gauges" && (
           <MFDLeft
             mode={config.mode}
-            samples={graph.samples}
+            graphs={config.graphs.slice(0, config.graphCount).map((item, index) =>
+              item.paths.map((path, trace) => ({
+                path: graphSimulationKey
+                  ? config.simulatedGraphSources[index]![trace] === "none"
+                    ? ""
+                    : `Simulated ${MFD_GRAPH_SIMULATION_OPTIONS.find((option) => option.value === config.simulatedGraphSources[index]![trace])!.label}`
+                  : path,
+                color: item.colors[trace]!,
+                title: item.titles[trace]!,
+                unit: graphSimulationKey
+                  ? MFD_GRAPH_SIMULATION_OPTIONS.find(
+                      (option) => option.value === config.simulatedGraphSources[index]![trace],
+                    )!.unit
+                  : item.units[trace]!,
+                samples: graph.samples[index * MFD_TRACE_COUNT + trace]!,
+              })),
+            )}
             now={graph.now}
-            graphLabel={
-              graph.status === "ready" ? config.graphLabel : graphStatusLabels[graph.status]
-            }
+            graphKey={`${graphPathKey}:${graphSimulationKey}:${seekVersion}:${String(config.manualMode)}`}
+            lineWidth={graphLineWidth}
+            simulated={graphSimulationKey !== ""}
             fontFamily={fontFamily}
+            numberFontFamily={numberFontFamily}
             fontSize={config.fontSize}
+            showAlignmentBounds={config.showGraphAlignmentBounds}
           />
         )}
         {focusedSection !== "left" && (
@@ -1367,43 +1753,115 @@ function MFDPanel({ context }: { context: PanelExtensionContext }): ReactElement
               overflow: "hidden",
             }}
           >
-            <MFDGauges
-              values={values}
-              slots={config.gaugeSlots}
-              slotValues={slotValues}
-              fontFamily={fontFamily}
-              numberFontFamily={numberFontFamily}
-              fontSize={config.fontSize}
-              focused={focusedGauge === "cpuTemp" || focusedGauge === "gear" ? 0 : focusedGauge}
-              referenceOnly={focusedGauge === "cpuTemp" || focusedGauge === "gear"}
-              compactFocused={focusedSection !== "gauges"}
-              onToggleTemperature={toggleTemperatureUnit}
-              onToggleSpeed={toggleSpeedUnit}
-              onToggleAngle={toggleAngleUnit}
-              angleMode={config.angleMode}
-              pressureMode={config.pressureMode}
-              sideLayout={sideLayout}
-              onToggleGaugeMode={toggleGaugeMode}
-              onToggle={(key) => {
-                setFocusedGauge((current) => (current === key ? undefined : key));
+            <div
+              role="group"
+              aria-label="Gauge size adjustments"
+              style={{
+                position: "absolute",
+                top: 4,
+                right: 4,
+                zIndex: 2,
+                display: "flex",
+                width: gaugeControlDimensions.width * 3,
+                maxWidth: "calc(100% - 8px)",
+                height: gaugeControlDimensions.height,
+                background: "#1d2427",
               }}
-            />
-            {(focusedGauge == undefined ||
-              focusedGauge === "cpuTemp" ||
-              focusedGauge === "gear") && (
-              <MFDVerticalGauges
+            >
+              {[
+                { change: 5, label: "Increase gauge size by 5%", icon: "+" },
+                { change: -5, label: "Decrease gauge size by 5%", icon: "−" },
+                { change: 0, label: "Reset gauge size to 100%", icon: "↺" },
+              ].map(({ change, label, icon }) => (
+                <button
+                  key={change}
+                  type="button"
+                  aria-label={label}
+                  title={`${label} (current ${config.gaugeScalePercent}%)`}
+                  disabled={
+                    (change > 0 && config.gaugeScalePercent >= 125) ||
+                    (change < 0 && config.gaugeScalePercent <= 75)
+                  }
+                  onClick={() => {
+                    setConfig((current) => ({
+                      ...current,
+                      gaugeScalePercent:
+                        change === 0
+                          ? 100
+                          : Math.max(75, Math.min(125, current.gaugeScalePercent + change)),
+                    }));
+                  }}
+                  style={{
+                    flex: "1 1 0",
+                    minWidth: 0,
+                    padding: 0,
+                    border: 0,
+                    background: "#1d2427",
+                    color: "#75dbe4",
+                    cursor: "pointer",
+                    font: "inherit",
+                    fontSize: gaugeControlDimensions.height * 0.75,
+                    lineHeight: 1.15,
+                    overflow: "hidden",
+                  }}
+                >
+                  {icon}
+                </button>
+              ))}
+            </div>
+            <div
+              data-mfd-gauge-cluster=""
+              style={{
+                display: "flex",
+                flexDirection: sideLayout ? "row" : "column",
+                flex: "1 1 0",
+                width: "100%",
+                height: "100%",
+                minWidth: 0,
+                minHeight: 0,
+                position: "relative",
+                transform: `scale(${config.gaugeScalePercent / 100})`,
+                transformOrigin: "center",
+              }}
+            >
+              <MFDGauges
                 values={values}
+                slots={config.gaugeSlots}
+                slotValues={slotValues}
                 fontFamily={fontFamily}
                 numberFontFamily={numberFontFamily}
                 fontSize={config.fontSize}
-                focused={typeof focusedGauge === "string" ? focusedGauge : undefined}
-                sideLayout={sideLayout}
+                focused={focusedGauge === "cpuTemp" || focusedGauge === "gear" ? 0 : focusedGauge}
+                referenceOnly={focusedGauge === "cpuTemp" || focusedGauge === "gear"}
+                compactFocused={focusedSection !== "gauges"}
                 onToggleTemperature={toggleTemperatureUnit}
+                onToggleSpeed={toggleSpeedUnit}
+                onToggleAngle={toggleAngleUnit}
+                angleMode={config.angleMode}
+                pressureMode={config.pressureMode}
+                sideLayout={sideLayout}
+                onToggleGaugeMode={toggleGaugeMode}
                 onToggle={(key) => {
                   setFocusedGauge((current) => (current === key ? undefined : key));
                 }}
               />
-            )}
+              {(focusedGauge == undefined ||
+                focusedGauge === "cpuTemp" ||
+                focusedGauge === "gear") && (
+                <MFDVerticalGauges
+                  values={values}
+                  fontFamily={fontFamily}
+                  numberFontFamily={numberFontFamily}
+                  fontSize={config.fontSize}
+                  focused={typeof focusedGauge === "string" ? focusedGauge : undefined}
+                  sideLayout={sideLayout}
+                  onToggleTemperature={toggleTemperatureUnit}
+                  onToggle={(key) => {
+                    setFocusedGauge((current) => (current === key ? undefined : key));
+                  }}
+                />
+              )}
+            </div>
           </section>
         )}
       </div>

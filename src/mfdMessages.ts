@@ -1,3 +1,5 @@
+import { formatLiveNumber, liveNumberPrecision } from "./liveNumber";
+
 function readMFDValue(message: unknown, fields: readonly string[]): unknown {
   let value = message;
   for (const field of fields) {
@@ -80,27 +82,14 @@ export function mfdStableReadout(
   return Number(value.toFixed(decimals));
 }
 
-export function mfdAnglePrecision(value: number, unit: string): number {
-  const decimals = unit === "rad" ? 2 : 1;
-  return Math.abs(Number(value.toFixed(decimals))) >= 100 ? 0 : decimals;
-}
-
-export function mfdStableAngleReadout(
-  value: number,
-  previous: number | undefined,
-  unit: string,
-): number {
-  const decimals = mfdAnglePrecision(value, unit);
-  if (previous != undefined && mfdAnglePrecision(previous, unit) !== decimals) {
-    const step = unit === "rad" ? 0.01 : 0.1;
-    if (
-      Math.abs(previous) === 100 &&
-      Math.sign(previous) === Math.sign(value) &&
-      Math.abs(value) >= 100 - step
-    ) {
-      return previous;
-    }
-    return mfdStableReadout(value, undefined, decimals);
+export function mfdStableLiveReadout(value: number, previous: number | undefined): number {
+  if (!Number.isFinite(Number(formatLiveNumber(value)))) {
+    return value;
   }
-  return mfdStableReadout(value, previous, decimals);
+  const decimals = liveNumberPrecision(value);
+  const comparable =
+    previous != undefined &&
+    Number.isFinite(Number(formatLiveNumber(previous))) &&
+    liveNumberPrecision(previous) === decimals;
+  return mfdStableReadout(value, comparable ? previous : undefined, decimals);
 }

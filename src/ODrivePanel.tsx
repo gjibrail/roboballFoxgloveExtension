@@ -20,6 +20,8 @@ import {
 import { ODriveChart } from "./ODriveChart";
 import { ConfigurationReadDisplay, ODriveControls } from "./ODriveControls";
 import { useBundledFont } from "./bundledFonts";
+import { formatLiveNumber } from "./liveNumber";
+import { MFD_GRAPH_MAX_WINDOW_MS } from "./mfdGraph";
 import {
   FaultHistory,
   FaultRow,
@@ -37,7 +39,7 @@ import {
   updateHistoricalDetail,
 } from "./odriveErrors";
 import { firmwareEndpoint, proHardware } from "./odriveFirmware";
-import { GraphSample, appendGraphSample } from "./odriveGraph";
+import { GRAPH_SAMPLE_INTERVAL_MS, GraphSample, appendGraphSample } from "./odriveGraph";
 import { readConfiguredIndexCounters, startIndexPolling } from "./odriveIndex";
 import {
   MeasurementHistory,
@@ -49,7 +51,6 @@ import {
   PositionUnit,
   TemperatureUnit,
   VelocityUnit,
-  formatMeasurementNumber,
   measurementBaseFontSize,
   measurementUnitConversion,
   panelSubtitleFontSize,
@@ -109,6 +110,7 @@ type PanelConfig = {
   temperatureUnit: TemperatureUnit;
   manualMode: boolean;
   simulate: boolean;
+  showGraphAlignmentBounds: boolean;
   simulateConnectionLost: Record<DriveKey, boolean>;
   firmware: Record<DriveKey, string>;
   hardware: Record<DriveKey, string>;
@@ -169,7 +171,6 @@ type MeasurementDefinition = {
   label: string;
   field: string;
   unit: MeasurementUnit;
-  decimalPlaces?: 1 | 2;
 };
 const measurementGroups: Record<
   StatusPage,
@@ -214,16 +215,16 @@ const measurementGroups: Record<
       key: "temperature",
       title: "TEMPERATURE",
       rows: [
-        { label: "FET", field: "fet_temperature", unit: "\u00b0C", decimalPlaces: 1 },
-        { label: "MOTOR", field: "motor_temperature", unit: "\u00b0C", decimalPlaces: 1 },
+        { label: "FET", field: "fet_temperature", unit: "\u00b0C" },
+        { label: "MOTOR", field: "motor_temperature", unit: "\u00b0C" },
       ],
     },
     {
       key: "power",
       title: "POWER",
       rows: [
-        { label: "ELECTRICAL", field: "electrical_power", unit: "W", decimalPlaces: 1 },
-        { label: "MECHANICAL", field: "mechanical_power", unit: "W", decimalPlaces: 1 },
+        { label: "ELECTRICAL", field: "electrical_power", unit: "W" },
+        { label: "MECHANICAL", field: "mechanical_power", unit: "W" },
       ],
     },
   ],
@@ -358,6 +359,8 @@ function initialConfig(initialState: unknown): PanelConfig {
     temperatureUnit: saved.temperatureUnit === "\u00b0F" ? "\u00b0F" : "\u00b0C",
     manualMode: saved.manualMode ?? false,
     simulate: false,
+    showGraphAlignmentBounds:
+      typeof saved.showGraphAlignmentBounds === "boolean" ? saved.showGraphAlignmentBounds : false,
     simulateConnectionLost: {
       pitch1: saved.simulateConnectionLost?.pitch1 ?? false,
       pitch2: saved.simulateConnectionLost?.pitch2 ?? false,
@@ -848,7 +851,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
   const [statuses, setStatuses] = useState<StatusMap>(() => emptyStatuses(config));
   const [smoothedManualStatuses, setSmoothedManualStatuses] =
     useState<Record<StatusPage, Status>[]>();
-  const [elapsed, setElapsed] = useState(0);
+  const simulationStart = useRef(Date.now());
   const [accessTarget, setAccessTarget] = useState<{
     owner: DriveKey;
     scope: Exclude<TargetScope, "none">;
@@ -877,6 +880,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
     roll2: newMeasurementHistory(),
   });
   const [graphTime, setGraphTime] = useState(0);
+  const [graphEpoch, setGraphEpoch] = useState(0);
   const [pausedGraphTime, setPausedGraphTime] = useState<number>();
   const [renderVersion, setRenderVersion] = useState(0);
   const nextRenderVersion = useRef(0);
@@ -888,10 +892,14 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       return;
     }
     const previous = graphHistory.current[key];
-    const next = appendGraphSample(previous, {
-      ...sample,
-      breakBefore: pendingGraphBreaks.current[key],
-    });
+    const next = appendGraphSample(
+      previous,
+      {
+        ...sample,
+        breakBefore: pendingGraphBreaks.current[key],
+      },
+      MFD_GRAPH_MAX_WINDOW_MS,
+    );
     if (next !== previous) {
       graphHistory.current[key] = next;
       delete pendingGraphBreaks.current[key];
@@ -1102,7 +1110,10 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       setConfig((current) => ({ ...current, positionUnit: value }));
     } else if (key === "temperatureUnit" && (value === "\u00b0C" || value === "\u00b0F")) {
       setConfig((current) => ({ ...current, temperatureUnit: value }));
-    } else if ((key === "manualMode" || key === "simulate") && typeof value === "boolean") {
+    } else if (
+      (key === "manualMode" || key === "simulate" || key === "showGraphAlignmentBounds") &&
+      typeof value === "boolean"
+    ) {
       setConfig((current) => ({ ...current, [key]: value }));
     } else if (
       key === "fontSize" &&
@@ -1224,6 +1235,12 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
               value: config.simulate,
               help: "Animates signed telemetry in manual mode without changing the selected drive scenario or error. Disabled on reload.",
             },
+            showGraphAlignmentBounds: {
+              label: "Show Graph Alignment Bounds",
+              input: "boolean",
+              value: config.showGraphAlignmentBounds,
+              help: "Outline both graph bars and every title, value, and corner cell in magenta without changing their layout. Works with live or manual data.",
+            },
             ...scenarioFields,
           },
           children: {
@@ -1323,6 +1340,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
 
   useEffect(() => {
     graphHistory.current = { pitch1: [], pitch2: [], roll1: [], roll2: [] };
+    setGraphEpoch((current) => current + 1);
     pendingGraphBreaks.current = {};
     pausedGraphTimeRef.current = undefined;
     setPausedGraphTime(undefined);
@@ -1366,6 +1384,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       if (!config.manualMode) {
         if (renderState.didSeek === true) {
           graphHistory.current = { pitch1: [], pitch2: [], roll1: [], roll2: [] };
+          setGraphEpoch((current) => current + 1);
           measurementHistory.current = {
             pitch1: newMeasurementHistory(),
             pitch2: newMeasurementHistory(),
@@ -1427,7 +1446,9 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
           : latestTime;
         if (time != undefined && Number.isFinite(time)) {
           setGraphTime((current) =>
-            renderState.didSeek === true || Math.abs(time - current) >= 200 ? time : current,
+            renderState.didSeek === true || Math.abs(time - current) >= GRAPH_SAMPLE_INTERVAL_MS
+              ? time
+              : current,
           );
         } else if (renderState.didSeek === true) {
           setGraphTime(0);
@@ -1537,17 +1558,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
   ]);
 
   useEffect(() => {
-    if (!config.manualMode || !config.simulate) {
-      setElapsed(0);
-      return;
-    }
-    const start = Date.now();
-    const timer = setInterval(() => {
-      setElapsed(Date.now() - start);
-    }, 200);
-    return () => {
-      clearInterval(timer);
-    };
+    simulationStart.current = Date.now();
   }, [config.manualMode, config.simulate]);
 
   const fontFamily = useBundledFont(context.panelElement.ownerDocument, "label");
@@ -1573,88 +1584,71 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
       },
     },
   };
-  const rawDisplayedStatuses = useMemo<Record<StatusPage, Status>[]>(
-    () =>
-      driveKeys.map((key, index) => {
-        if (config.manualMode) {
-          if (config.simulateConnectionLost[key]) {
-            return { controller: "waiting" as const, odrive: "waiting" as const };
-          }
-          const controller = sampleStatus(
-            config.scenarios[key],
-            config.manualErrors[key],
-            elapsed,
-            index,
-            config.simulate ? "animated" : "static",
-          );
+  useEffect(() => {
+    if (!config.manualMode) {
+      setSmoothedManualStatuses(undefined);
+      return;
+    }
+    const sample = (): void => {
+      const time = Date.now();
+      const elapsed = config.simulate ? time - simulationStart.current : 0;
+      setSmoothedManualStatuses(
+        driveKeys.map((key, index) => {
+          const controller = config.simulateConnectionLost[key]
+            ? "waiting"
+            : sampleStatus(
+                config.scenarios[key],
+                config.manualErrors[key],
+                elapsed,
+                index,
+                config.simulate ? "animated" : "static",
+              );
           const odrive = sampleODriveStatus(
             controller,
             elapsed,
             index,
             config.simulate ? "animated" : "static",
           );
-          return { controller, odrive };
-        }
-        return statuses[key];
-      }),
-    [
-      config.manualMode,
-      config.manualErrors,
-      config.scenarios,
-      config.simulate,
-      config.simulateConnectionLost,
-      elapsed,
-      statuses,
-    ],
-  );
-  useEffect(() => {
-    if (!config.manualMode) {
-      setSmoothedManualStatuses(undefined);
-      return;
-    }
-    setSmoothedManualStatuses(
-      driveKeys.map((key, index) => {
-        const { controller, odrive } = rawDisplayedStatuses[index]!;
-        const measurements = smoothMeasurements(measurementHistory.current[key], elapsed, {
-          ...(typeof controller === "string" ? {} : controller),
-          ...(typeof odrive === "string" ? {} : odrive),
-        });
-        return {
-          controller:
-            typeof controller === "string" ? controller : { ...controller, ...measurements },
-          odrive: typeof odrive === "string" ? odrive : { ...odrive, ...measurements },
-        };
-      }),
-    );
-  }, [config.manualMode, rawDisplayedStatuses, elapsed]);
-  const displayedStatuses =
-    config.manualMode && smoothedManualStatuses != undefined
-      ? smoothedManualStatuses
-      : rawDisplayedStatuses;
-  const manualStatusesRef = useRef(displayedStatuses);
-  manualStatusesRef.current = displayedStatuses;
-  useEffect(() => {
-    if (!config.manualMode) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      const time = Date.now();
-      driveKeys.forEach((key, index) => {
-        const { controller, odrive } = manualStatusesRef.current[index]!;
-        recordGraphSample(key, {
-          time,
-          values: {
+          const measurements = smoothMeasurements(measurementHistory.current[key], time, {
             ...(typeof controller === "string" ? {} : controller),
             ...(typeof odrive === "string" ? {} : odrive),
-          },
-        });
-      });
+          });
+          recordGraphSample(key, {
+            time,
+            values:
+              typeof controller === "string" || typeof odrive === "string"
+                ? {}
+                : { ...controller, ...odrive, ...measurements },
+          });
+          return {
+            controller:
+              typeof controller === "string" ? controller : { ...controller, ...measurements },
+            odrive: typeof odrive === "string" ? odrive : { ...odrive, ...measurements },
+          };
+        }),
+      );
       setGraphTime(time);
-    }, 200);
+    };
+    sample();
+    const timer = window.setInterval(sample, config.simulate ? GRAPH_SAMPLE_INTERVAL_MS : 200);
     return () => {
       window.clearInterval(timer);
     };
-  }, [config.manualMode, recordGraphSample]);
+  }, [
+    config.manualMode,
+    config.manualErrors,
+    config.scenarios,
+    config.simulate,
+    config.simulateConnectionLost,
+    recordGraphSample,
+  ]);
+  const displayedStatuses = useMemo(
+    () =>
+      config.manualMode && smoothedManualStatuses != undefined
+        ? smoothedManualStatuses
+        : driveKeys.map((key) => statuses[key]),
+    [config.manualMode, smoothedManualStatuses, statuses],
+  );
   useEffect(() => {
     const invalidFocuses = driveKeys.filter((key, index) => {
       const focused = focusedMetrics[key];
@@ -1840,11 +1834,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                     const { scale, offset } = measurementUnitConversion(unit);
                     return {
                       ...row,
-                      value: formatMeasurementNumber(
-                        typeof raw === "number" ? raw * scale + offset : raw,
-                        unit,
-                        row.decimalPlaces ?? 2,
-                      ),
+                      value: formatLiveNumber(typeof raw === "number" ? raw * scale + offset : raw),
                       unit,
                     };
                   }),
@@ -2165,6 +2155,28 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                       return next;
                     });
                   };
+                  const synchronizeMetric = (): void => {
+                    if (!focusedMetric) {
+                      return;
+                    }
+                    const synchronizedMetric: FocusedMetric = {
+                      page,
+                      group: focusedMetric.group,
+                      label: focusedMetric.label,
+                      mode: focusedMetric.mode,
+                    };
+                    setAccessTarget((current) => (current?.running === true ? current : undefined));
+                    setConfig((current) => ({
+                      ...current,
+                      pages: { pitch1: page, pitch2: page, roll1: page, roll2: page },
+                    }));
+                    setFocusedMetrics({
+                      pitch1: synchronizedMetric,
+                      pitch2: synchronizedMetric,
+                      roll1: synchronizedMetric,
+                      roll2: synchronizedMetric,
+                    });
+                  };
                   const graphTitle =
                     focusedMetric?.group === "motion" || focusedMetric?.group === "current"
                       ? renderedMetric?.label
@@ -2203,7 +2215,10 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                               ? "1 1 0"
                               : `${group.rows.length + (group.title ? 1 : 0)} 1 0`,
                         minHeight: 0,
-                        padding: "0 4px",
+                        padding:
+                          group.key === "focusedMetric" && focusedMetric?.mode === "graph"
+                            ? 0
+                            : "0 4px",
                         borderRadius: "2px",
                         background: "#1d2427",
                         cursor: group.key === "errors" ? "pointer" : undefined,
@@ -2224,7 +2239,7 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                             height: "100%",
                             minWidth: 0,
                             minHeight: 0,
-                            padding: focusedMetric?.mode === "graph" ? "4px" : "8px",
+                            padding: focusedMetric?.mode === "graph" ? 0 : "8px",
                             borderRadius: "2px",
                             background: "transparent",
                             display: "flex",
@@ -2233,127 +2248,47 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                             justifyContent: "center",
                           }}
                         >
-                          <div
-                            style={{
-                              flex: focusedMetric?.mode === "graph" ? "0 0 20px" : "0 0 20%",
-                              minWidth: 0,
-                              minHeight: 0,
-                              display: "flex",
-                              gap: "4px",
-                            }}
-                          >
-                            {focusedMetric?.mode === "graph" && (
-                              <div aria-hidden="true" style={{ flex: "0 1 52px", minWidth: 0 }} />
-                            )}
-                            <button
-                              type="button"
-                              aria-label={`${focusedMetric?.mode === "graph" ? "Graph" : "Zoom"} ${focusedTitle} on all drive quadrants`}
-                              title="Link all drives to this page and measurement"
-                              onClick={() => {
-                                if (!focusedMetric) {
-                                  return;
-                                }
-                                const synchronizedMetric: FocusedMetric = {
-                                  page,
-                                  group: focusedMetric.group,
-                                  label: focusedMetric.label,
-                                  mode: focusedMetric.mode,
-                                };
-                                setAccessTarget((current) =>
-                                  current?.running === true ? current : undefined,
-                                );
-                                setConfig((current) => ({
-                                  ...current,
-                                  pages: {
-                                    pitch1: page,
-                                    pitch2: page,
-                                    roll1: page,
-                                    roll2: page,
-                                  },
-                                }));
-                                setFocusedMetrics({
-                                  pitch1: synchronizedMetric,
-                                  pitch2: synchronizedMetric,
-                                  roll1: synchronizedMetric,
-                                  roll2: synchronizedMetric,
-                                });
-                              }}
+                          {focusedMetric?.mode !== "graph" && (
+                            <div
                               style={{
-                                flex: "1 1 0",
+                                flex: "0 0 20%",
                                 minWidth: 0,
                                 minHeight: 0,
-                                padding: 0,
-                                border: 0,
-                                background: "transparent",
-                                color: "#78d1d6",
-                                cursor: "pointer",
+                                display: "flex",
+                                gap: "4px",
                               }}
                             >
-                              <FitText
-                                text={displayText(
-                                  focusedMetric?.mode === "graph"
-                                    ? (graphTitle ?? focusedTitle)
-                                    : focusedTitle,
-                                )}
-                                accessibleLabel={focusedTitle}
-                                color="#78d1d6"
-                                maxFontSize={Math.round(
-                                  config.fontSize * (focusedMetric?.mode === "graph" ? 0.55 : 0.8),
-                                )}
-                                fontFamily={fontFamily}
-                                noWrap
-                                uppercase={false}
-                              />
-                            </button>
-                            {focusedMetric?.mode === "graph" && renderedMetric?.field && (
                               <button
                                 type="button"
-                                aria-label={`${pausedGraphTime != undefined ? "Resume" : "Pause"} all graphs`}
-                                title={
-                                  pausedGraphTime != undefined
-                                    ? "Resume recording for all graphs"
-                                    : "Pause recording for all graphs"
-                                }
-                                aria-pressed={pausedGraphTime != undefined}
-                                onClick={() => {
-                                  if (pausedGraphTimeRef.current != undefined) {
-                                    for (const drive of driveKeys) {
-                                      pendingGraphBreaks.current[drive] = true;
-                                    }
-                                    pausedGraphTimeRef.current = undefined;
-                                    setPausedGraphTime(undefined);
-                                  } else {
-                                    pausedGraphTimeRef.current = graphTime;
-                                    setPausedGraphTime(graphTime);
-                                  }
-                                }}
+                                aria-label={`Zoom ${focusedTitle} on all drive quadrants`}
+                                title="Link all drives to this page and measurement"
+                                onClick={synchronizeMetric}
                                 style={{
-                                  flex: "0 1 52px",
+                                  flex: "1 1 0",
                                   minWidth: 0,
+                                  minHeight: 0,
                                   padding: 0,
                                   border: 0,
                                   background: "transparent",
-                                  color: "#ffffff",
+                                  color: "#78d1d6",
                                   cursor: "pointer",
                                 }}
                               >
                                 <FitText
-                                  text={pausedGraphTime != undefined ? "Resume" : "Pause"}
-                                  accessibleLabel={
-                                    pausedGraphTime != undefined ? "Resume" : "Pause"
-                                  }
-                                  maxFontSize={Math.round(config.fontSize * 0.45)}
+                                  text={displayText(focusedTitle)}
+                                  accessibleLabel={focusedTitle}
+                                  color="#78d1d6"
+                                  maxFontSize={Math.round(config.fontSize * 0.8)}
                                   fontFamily={fontFamily}
-                                  align="right"
-                                  color="#ffffff"
                                   noWrap
                                   uppercase={false}
                                 />
                               </button>
-                            )}
-                          </div>
+                            </div>
+                          )}
                           {focusedMetric?.mode === "graph" && renderedMetric?.field ? (
                             <ODriveChart
+                              key={graphEpoch}
                               samples={graphHistory.current[key]}
                               field={renderedMetric.field}
                               now={pausedGraphTime ?? graphTime}
@@ -2363,9 +2298,26 @@ function ODrivePanel({ context }: { context: PanelExtensionContext }): ReactElem
                               numberFontFamily={numberFontFamily}
                               fontSize={config.fontSize}
                               label={`${driveTitles[key]} ${focusedTitle}`}
+                              title={displayText(graphTitle ?? focusedTitle)}
+                              onTitleClick={synchronizeMetric}
+                              titleActionLabel={`Graph ${focusedTitle} on all drive quadrants`}
                               onClose={restoreReadouts}
                               onUnitClick={focusedUnitAction?.onClick}
                               unitActionLabel={focusedUnitAction?.label}
+                              paused={pausedGraphTime != undefined}
+                              showAlignmentBounds={config.showGraphAlignmentBounds}
+                              onTogglePause={() => {
+                                if (pausedGraphTimeRef.current != undefined) {
+                                  for (const drive of driveKeys) {
+                                    pendingGraphBreaks.current[drive] = true;
+                                  }
+                                  pausedGraphTimeRef.current = undefined;
+                                  setPausedGraphTime(undefined);
+                                } else {
+                                  pausedGraphTimeRef.current = graphTime;
+                                  setPausedGraphTime(graphTime);
+                                }
+                              }}
                             />
                           ) : (
                             <div

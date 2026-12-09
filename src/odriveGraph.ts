@@ -4,9 +4,13 @@ export type GraphSample = {
   breakBefore?: boolean;
 };
 export const GRAPH_WINDOW_MS = 10000;
-const SAMPLE_INTERVAL_MS = 25;
+export const GRAPH_SAMPLE_INTERVAL_MS = 25;
 
-export function appendGraphSample(samples: GraphSample[], sample: GraphSample): GraphSample[] {
+export function appendGraphSample(
+  samples: GraphSample[],
+  sample: GraphSample,
+  windowMs = GRAPH_WINDOW_MS,
+): GraphSample[] {
   if (!Number.isFinite(sample.time)) {
     return samples;
   }
@@ -14,10 +18,11 @@ export function appendGraphSample(samples: GraphSample[], sample: GraphSample): 
   if (last && sample.time < last.time) {
     return samples;
   }
-  const next = samples.filter((entry) => entry.time >= sample.time - GRAPH_WINDOW_MS);
+  const next = samples.filter((entry) => entry.time >= sample.time - windowMs);
   if (
     last &&
-    Math.floor(sample.time / SAMPLE_INTERVAL_MS) === Math.floor(last.time / SAMPLE_INTERVAL_MS)
+    Math.floor(sample.time / GRAPH_SAMPLE_INTERVAL_MS) ===
+      Math.floor(last.time / GRAPH_SAMPLE_INTERVAL_MS)
   ) {
     next[next.length - 1] = {
       ...sample,
@@ -35,12 +40,13 @@ export function graphGeometry(
   now: number,
   valueScale = 1,
   valueOffset = 0,
+  options?: { padZero?: boolean; divisions?: number; windowMs?: number },
 ): { min: number; max: number; zeroY: number; paths: string[]; lastValue: number } | undefined {
   if (!Number.isFinite(now)) {
     return undefined;
   }
   const visible = samples.filter(
-    (sample) => sample.time >= now - GRAPH_WINDOW_MS && sample.time <= now,
+    (sample) => sample.time >= now - (options?.windowMs ?? GRAPH_WINDOW_MS) && sample.time <= now,
   );
   const values = visible.flatMap((sample) => {
     const raw = sample.values[field];
@@ -62,9 +68,11 @@ export function graphGeometry(
     range === 0
       ? Math.max(largest / scale, 1) * 0.05
       : Math.max(range * 0.1, (largest / scale) * 0.0005);
-  const rawMin = dataMin === 0 && dataMax > 0 ? 0 : normalizedMin - padding;
-  const rawMax = dataMax === 0 && dataMin < 0 ? 0 : normalizedMax + padding;
-  const targetStep = (rawMax - rawMin) / 4;
+  const rawMin =
+    options?.padZero !== true && dataMin === 0 && dataMax > 0 ? 0 : normalizedMin - padding;
+  const rawMax =
+    options?.padZero !== true && dataMax === 0 && dataMin < 0 ? 0 : normalizedMax + padding;
+  const targetStep = (rawMax - rawMin) / (options?.divisions ?? 4);
   const power = 10 ** Math.floor(Math.log10(targetStep));
   const fraction = targetStep / power;
   const step = (fraction >= 5 ? 5 : fraction >= 2 ? 2 : 1) * power;

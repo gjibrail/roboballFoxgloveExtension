@@ -101,6 +101,7 @@ test("uses bundled battery fonts and retains existing non-font settings", () => 
     refresh() {},
     statistics: [
       { name: "Total Energy", value: 123, unit: "Wh" },
+      { name: "Charging Count", value: 1234, unit: "" },
       { name: "Last Cleared / BMS Time", value: "1d 01:01:01", unit: "" },
       { name: "Last Reset", value: "Power on", unit: "" },
     ],
@@ -171,6 +172,13 @@ test("uses bundled battery fonts and retains existing non-font settings", () => 
     const numeric = find(cardView, (node) => node.type?.name === "Readout" && node.props.name === "SOC");
     const numericView = numeric.type(numeric.props);
     assert.equal(find(numericView, (node) => node.props?.accessibleLabel?.startsWith("SOC:")).props.fontFamily, selectedFont);
+    for (const [value, unit, expected] of [
+      [0, "%", "0.00"], [1.234, "V", "1.23"], [9.999, "A", "10.0"],
+      [99.96, "C", "100"], [0.0099, "V", "UND"], [999.5, "A", "OVR"],
+    ]) {
+      const view = numeric.type({ ...numeric.props, value, unit });
+      assert.ok(find(view, node => node.props?.accessibleLabel === `SOC: ${expected}`));
+    }
     const text = find(cardView, (node) => node.type?.name === "Readout" && node.props.name === "State");
     const textView = text.type(text.props);
     assert.equal(find(textView, (node) => node.props?.accessibleLabel?.startsWith("State:")).props.fontFamily, labelFont);
@@ -190,6 +198,8 @@ test("uses bundled battery fonts and retains existing non-font settings", () => 
     const statsView = renderChild(stats);
     const stat = find(statsView, (node) => node.type?.name === "Readout" && node.props.name === "Total Energy");
     assert.equal(find(stat.type(stat.props), (node) => node.props?.accessibleLabel?.startsWith("Total Energy:")).props.fontFamily, selectedFont);
+    const countStat = find(statsView, node => node.type?.name === "Readout" && node.props.name === "Charging Count");
+    assert.ok(find(countStat.type(countStat.props), node => node.props?.accessibleLabel === "Charging Count: 1234"));
     const timeStat = find(statsView, (node) => node.type?.name === "Readout" && node.props.name === "Last Cleared / BMS Time");
     assert.equal(find(timeStat.type(timeStat.props), (node) => node.props?.accessibleLabel?.startsWith("Last Cleared / BMS Time:")).props.fontFamily, selectedFont);
     const resetStat = find(statsView, (node) => node.type?.name === "Readout" && node.props.name === "Last Reset");

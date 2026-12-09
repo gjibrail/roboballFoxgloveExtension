@@ -1,6 +1,11 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { readMFDNumber, readMFDGaugeNumber, mfdTemperature, mfdTruePressure, mfdSpeed, mfdLinearSpeedMph, mfdStableReadout, mfdStableAngleReadout } = require("../src/mfdMessages.ts");
+const fs = require("node:fs");
+const ts = require("typescript");
+require.extensions[".ts"] = (module, filename) => module._compile(ts.transpileModule(
+  fs.readFileSync(filename, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+).outputText, filename);
+const { readMFDNumber, readMFDGaugeNumber, mfdTemperature, mfdTruePressure, mfdSpeed, mfdLinearSpeedMph, mfdStableReadout, mfdStableLiveReadout } = require("../src/mfdMessages.ts");
 
 test("reads indexed joint-state arrays including typed arrays", () => {
   assert.equal(readMFDNumber({ position: [1, 2, 3, 4, 5] }, ["position[4]"]), 5);
@@ -25,19 +30,24 @@ test("readout hysteresis suppresses rounding-boundary chatter but follows large 
   assert.equal(mfdStableReadout(-2.08, -2, 1), -2.1);
 });
 
-test("angle hysteresis follows the changing precision across both three-digit boundaries", () => {
+test("gauge hysteresis follows rolling precision and never rounds away UND or OVR", () => {
   for (const sign of [-1, 1]) {
-    let reading = mfdStableAngleReadout(sign * 99.94, undefined, "deg");
+    let reading = mfdStableLiveReadout(sign * 9.994, undefined);
+    assert.equal(reading, sign * 9.99);
+    reading = mfdStableLiveReadout(sign * 9.999, reading);
+    assert.equal(reading, sign * 10);
+    assert.equal(mfdStableLiveReadout(sign * 9.994, reading), sign * 9.99);
+    reading = mfdStableLiveReadout(sign * 99.94, undefined);
     assert.equal(reading, sign * 99.9);
-    reading = mfdStableAngleReadout(sign * 99.96, reading, "deg");
+    reading = mfdStableLiveReadout(sign * 99.96, reading);
     assert.equal(reading, sign * 100);
-    assert.equal(mfdStableAngleReadout(sign * 99.92, reading, "deg"), sign * 100);
-    assert.equal(mfdStableAngleReadout(sign * 99.88, reading, "deg"), sign * 99.9);
-    assert.equal(mfdStableAngleReadout(sign * 100.7, reading, "deg"), sign * 100);
-    assert.equal(mfdStableAngleReadout(sign * 100.8, reading, "deg"), sign * 101);
-    assert.equal(mfdStableAngleReadout(sign * 99.996, undefined, "rad"), sign * 100);
-    assert.equal(mfdStableAngleReadout(sign * 99.995, sign * 100, "rad"), sign * 100);
-    assert.equal(mfdStableAngleReadout(sign * 99.98, sign * 100, "rad"), sign * 99.98);
+    assert.equal(mfdStableLiveReadout(sign * 99.92, reading), sign * 99.9);
+    assert.equal(mfdStableLiveReadout(sign * 100.7, reading), sign * 100);
+    assert.equal(mfdStableLiveReadout(sign * 100.8, reading), sign * 101);
+    assert.equal(mfdStableLiveReadout(sign * 0.0099, sign * 0.01), sign * 0.0099);
+    assert.equal(mfdStableLiveReadout(sign * 0.01, sign * 0.0099), sign * 0.01);
+    assert.equal(mfdStableLiveReadout(sign * 999.5, sign * 999), sign * 999.5);
+    assert.equal(mfdStableLiveReadout(sign * 999.49, sign * 999.5), sign * 999);
   }
 });
 

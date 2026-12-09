@@ -88,7 +88,7 @@ test("numeric readings draw a filled-sector needle within the supplied scale", (
   const needle = elements(gauges[2], "line").find((line) => line.props["data-mfd-needle"] !== undefined).props;
   assert.ok(needle.x2 < needle.x1 && needle.y2 > needle.y1);
   assert.equal(elements(gauges[2], "path").length, 3);
-  assert.match(gauges[2].props["aria-label"], /TEMP: 5\.0 °C, range 0 to 10/);
+  assert.match(gauges[2].props["aria-label"], /TEMP: 5\.00 °C, range 0 to 10/);
   const pivot = elements(gauges[2], "circle")[0].props;
   assert.equal(pivot.cx, needle.x1);
   assert.equal(pivot.cy, needle.y1);
@@ -383,12 +383,12 @@ test("custom tick counts distribute across circular and CPU gauges without affec
   assert.equal(elements(render(data)[0], "line").length, 6);
 });
 
-test("numeric gauges use their fixed precision and the numeric font", () => {
+test("continuous gauges share rolling precision and the numeric font", () => {
   const data = values();
   for (const key of keys) data[key].value = 1.234;
   data.gear.value = 1;
   const gauges = render(data);
-  const expected = ["1.2", "1.2", "1.2", "1.23", "1.2", "1.2"];
+  const expected = ["1.23", "1.23", "1.23", "1.23", "1.23", "1.23"];
   for (const [index, gauge] of gauges.entries()) {
     const number = elements(gauge, "text").find((text) => text.props["data-mfd-readout"] !== undefined);
     assert.equal(number.props.children, expected[index]);
@@ -482,7 +482,7 @@ test("angle needle uses signed physical degrees and warns from plus or minus 75"
       assert.ok(Math.abs(needle.y2 - expectedY) < 1e-8);
     }
     const readout = elements(gauge, "text").find((node) => node.props["data-mfd-readout"] !== undefined);
-    assert.equal(readout.props.children, value.toFixed(Math.abs(value) >= 100 ? 0 : 1));
+    assert.equal(readout.props.children, value.toFixed(Math.abs(value) >= 100 ? 0 : value === 0 ? 2 : 1));
     assert.equal(readout.props.fill, warning ? "#ffbf00" : "#fff");
     const sector = elements(gauge, "path").find((node) => node.props.fill === "#ffbf00" || node.props.fill === "#6d7376");
     if (value === 0) assert.equal(sector, undefined);
@@ -571,9 +571,8 @@ test("command tracking sector uses the signed clamped angular difference", () =>
 test("angle readings omit decimals at three digits in measured and command modes", () => {
   const data = values();
   for (const unit of ["deg", "rad"]) {
-    const cases = unit === "deg"
-      ? [[99.94, "99.9"], [99.96, "100"], [-99.96, "-100"], [135.4, "135"]]
-      : [[99.994, "99.99"], [99.996, "100"], [-99.996, "-100"], [135.4, "135"]];
+    const cases = [[9.999, "10.0"], [99.94, "99.9"], [99.96, "100"],
+      [-99.96, "-100"], [135.4, "135"], [0.0099, "UND"], [999.5, "OVR"]];
     for (const [value, expected] of cases) {
       data.angle = { value, commandValue: value, min: -200, max: 200, unit };
       for (const command of [false, true]) {
@@ -624,7 +623,7 @@ test("vertical gauges preserve CPU and gear values, units and status", () => {
   dispatcher.current = { useRef: () => ({ current: null }), useLayoutEffect() {} };
   const row = MFDVerticalGauges({ values: data, fontFamily: "test", numberFontFamily: "numeric font", fontSize: 26 });
   const [cpu, gear] = row.props.children.map((element) => element.type(element.props));
-  assert.match(cpu.props["aria-label"], /CPU TEMP: 115\.3 °C, ABOVE RANGE/);
+  assert.match(cpu.props["aria-label"], /CPU TEMP: 115 °C, ABOVE RANGE/);
   assert.ok(elements(cpu, "rect").some((node) => node.props.fill === "#ffbf00"));
   const fill = elements(cpu, "rect").find((node) => node.props.fill === "#ffbf00").props;
   const wall = elements(cpu, "rect").find((node) => node.props["data-mfd-vertical-stroke"] !== undefined && node.props.fill === "none").props;
@@ -637,6 +636,9 @@ test("vertical gauges preserve CPU and gear values, units and status", () => {
   assert.ok(Number(unit.x) > Number(wall.x) + Number(wall.width));
   assert.equal(Number(unit.y), Number(box.y) - 1);
   assert.match(gear.props["aria-label"], /GEAR: 3, range 0 to 9/);
+  data.gear.value = 1234;
+  const largeGear = MFDVerticalGauges({ values: data, fontFamily: "test", numberFontFamily: "numeric font", fontSize: 26 }).props.children[1];
+  assert.match(largeGear.type(largeGear.props).props["aria-label"], /GEAR: 1234,/);
   data.gear = { value: undefined, min: 0, max: 9, unit: "", status: "unconfigured" };
   const missing = MFDVerticalGauges({ values: data, fontFamily: "test", numberFontFamily: "numeric font", fontSize: 26 }).props.children[1];
   assert.match(missing.type(missing.props).props["aria-label"], /NOT SET/);

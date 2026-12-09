@@ -25,6 +25,7 @@ import {
   parseBatteryTelemetry,
 } from "./batteryMessages";
 import { useBundledFont } from "./bundledFonts";
+import { formatLiveNumber } from "./liveNumber";
 import {
   TemperatureUnit,
   measurementBaseFontSize,
@@ -808,7 +809,7 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
               {readings.map((voltage, index) => (
                 <article
                   key={index}
-                  aria-label={`Cell ${index + 1}: ${voltage == undefined ? "no data" : `${voltage.toFixed(2)} volts`}`}
+                  aria-label={`Cell ${index + 1}: ${voltage == undefined ? "no data" : `${formatLiveNumber(voltage)} volts`}`}
                   style={{
                     minWidth: 0,
                     minHeight: 0,
@@ -823,7 +824,7 @@ function BatteryPanel({ context }: { context: PanelExtensionContext }): ReactEle
                 >
                   <div style={{ flex: "0 0 24px", minHeight: 0 }}>
                     <FitText
-                      text={voltage == undefined ? "--" : voltage.toFixed(2)}
+                      text={formatLiveNumber(voltage)}
                       accessibleLabel={`Cell ${index + 1} voltage`}
                       maxFontSize={config.fontSize * 0.7}
                       minFontSize={8}

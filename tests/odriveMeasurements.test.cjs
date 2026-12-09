@@ -92,6 +92,9 @@ test("renders committed telemetry, switches saved measurement units, and complet
   const originalTs = require.extensions[".ts"];
   const originalTsx = require.extensions[".tsx"];
   const originalWindow = global.window;
+  const originalNow = Date.now;
+  const intervals = new Map();
+  let nextInterval = 0;
   const slots = [];
   let cursor = 0;
   let dirty = false;
@@ -216,7 +219,15 @@ test("renders committed telemetry, switches saved measurement units, and complet
           filename,
         );
     }
-    global.window = { setTimeout: () => 1, clearTimeout() {} };
+    global.window = {
+      setTimeout: () => 1,
+      clearTimeout() {},
+      setInterval(tick, delay) {
+        intervals.set(++nextInterval, { tick, delay });
+        return nextInterval;
+      },
+      clearInterval(id) { intervals.delete(id); },
+    };
     let savedState;
     let panelSettings;
     const context = {
@@ -247,10 +258,10 @@ test("renders committed telemetry, switches saved measurement units, and complet
           }),
         ),
       },
-      () => calls.push(["frame", hasText(root.committed, "42.00") && hasText(root.committed, "rev")]),
+      () => calls.push(["frame", hasText(root.committed, "42.0") && hasText(root.committed, "rev")]),
     );
     assert.deepEqual(calls, []);
-    assert.equal(hasText(root.committed, "42.00"), false);
+    assert.equal(hasText(root.committed, "42.0"), false);
     root.flush();
     assert.deepEqual(calls, [["frame", true]]);
     const measurementRows = findAll(root.committed, (node) =>
@@ -306,9 +317,9 @@ test("renders committed telemetry, switches saved measurement units, and complet
     root.flush();
     assert.equal(savedState.velocityUnit, "rpm");
     assert.ok(unitButtons().every((node) => node.props["aria-label"].includes("units: rpm")));
-    assert.equal(hasText(root.committed, "-30"), true);
-    assert.equal(hasText(root.committed, "60"), true);
-    assert.ok(button("Expand DRIVE 2: MOTION VELOCITY: 0 rpm"));
+    assert.equal(hasText(root.committed, "-30.0"), true);
+    assert.equal(hasText(root.committed, "60.0"), true);
+    assert.ok(button("Expand DRIVE 2: MOTION VELOCITY: 0.00 rpm"));
     assert.equal(hasText(root.committed, "INVALID"), true);
     const settings = { action: "update", payload: {
       path: ["measurements", "velocityUnit"], input: "select", value: "rps",
@@ -324,7 +335,7 @@ test("renders committed telemetry, switches saved measurement units, and complet
     root.flush();
     assert.ok(button("Restore DRIVE 1 status readouts from MOTION / VELOCITY"));
     assert.ok(findAll(root.committed, (node) =>
-      node.props?.accessibleLabel === "DRIVE 1: MOTION / VELOCITY -30" &&
+      node.props?.accessibleLabel === "DRIVE 1: MOTION / VELOCITY -30.0" &&
       node.props.fontFamily === selectedNumberFont).length);
     unitButtons()[0].props.onClick();
     root.flush();
@@ -337,17 +348,28 @@ test("renders committed telemetry, switches saved measurement units, and complet
     let chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
     assert.equal(chart.props.unit, "rps");
     assert.equal(chart.props.numberFontFamily, selectedNumberFont);
-    assert.ok(findAll(chart.type(chart.props), (node) =>
-      node.props?.accessibleLabel === "Maximum" &&
-      node.props.fontFamily === selectedNumberFont).length);
+    assert.equal(chart.props.showAlignmentBounds, false);
+    assert.equal(panelSettings.nodes.developer.fields.showGraphAlignmentBounds.value, false);
+    const beforeGuides = structuredClone(chart.props.samples);
+    panelSettings.actionHandler({ action: "update", payload: {
+      path: ["developer", "showGraphAlignmentBounds"], input: "boolean", value: true,
+    } });
+    root.flush();
+    chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
+    assert.equal(savedState.showGraphAlignmentBounds, true);
+    assert.equal(chart.props.showAlignmentBounds, true);
+    assert.deepEqual(chart.props.samples, beforeGuides);
+    const graphProps = () => chart.type(chart.props).props.children.props;
+    assert.equal(graphProps().numberFontFamily, selectedNumberFont);
+    assert.equal(graphProps().traces.length, 1);
     const recorded = structuredClone(chart.props.samples);
     chart.props.onUnitClick();
     root.flush();
     chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
     assert.equal(chart.props.unit, "rpm");
-    assert.equal(chart.props.value, "-30");
+    assert.equal(chart.props.value, "-30.0");
     assert.deepEqual(chart.props.samples, recorded);
-    assert.match(chart.type(chart.props).props["aria-label"], /range -35 to 0$/);
+    assert.equal(graphProps().traces[0].samples[0].values.value, -30);
     chart.props.onClose();
     root.flush();
     button("Graph DRIVE 1 MOTION POSITION").props.onClick();
@@ -357,8 +379,9 @@ test("renders committed telemetry, switches saved measurement units, and complet
     root.flush();
     chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
     assert.equal(chart.props.unit, "rad");
-    assert.equal(chart.props.value, "2.64e+2");
+    assert.equal(chart.props.value, "264");
     assert.deepEqual(chart.props.samples, recorded);
+    assert.equal(graphProps().traces[0].samples[0].values.value, 84 * Math.PI);
     chart.props.onUnitClick();
     root.flush();
     assert.equal(savedState.positionUnit, "deg");
@@ -373,7 +396,7 @@ test("renders committed telemetry, switches saved measurement units, and complet
     root.flush();
     assert.equal(savedState.temperatureUnit, "\u00b0F");
     assert.ok(button("Expand DRIVE 1: TEMPERATURE FET: 32.0 \u00b0F"));
-    assert.ok(button("Expand DRIVE 1: TEMPERATURE MOTOR: 212.0 \u00b0F"));
+    assert.ok(button("Expand DRIVE 1: TEMPERATURE MOTOR: 212 \u00b0F"));
     assert.ok(button("Expand DRIVE 2: TEMPERATURE FET: -40.0 \u00b0F"));
     assert.ok(findAll(root.committed, (node) =>
       node.props?.accessibleLabel === "STEER 1: TEMPERATURE FET: -- \u00b0F").length);
@@ -383,12 +406,12 @@ test("renders committed telemetry, switches saved measurement units, and complet
     root.flush();
     chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
     assert.equal(chart.props.value, "32.0");
-    assert.match(chart.type(chart.props).props["aria-label"], /range 0.0 to 40.0$/);
+    assert.equal(graphProps().traces[0].samples[0].values.value, 32);
     chart.props.onUnitClick();
     root.flush();
     chart = findAll(root.committed, (node) => node.type?.name === "ODriveChart")[0];
     assert.equal(chart.props.unit, "\u00b0C");
-    assert.equal(chart.props.value, "0.0");
+    assert.equal(chart.props.value, "0.00");
     assert.deepEqual(chart.props.samples, recorded);
     for (const [key, value] of [["temperatureUnit", "\u00b0F"], ["positionUnit", "rad"]]) {
       panelSettings.actionHandler({ action: "update", payload: {
@@ -410,17 +433,79 @@ test("renders committed telemetry, switches saved measurement units, and complet
     slots.length = 0;
     const restoredContext = { ...context, initialState: savedState };
     const cleanupRestored = require("../src/ODrivePanel.tsx").initODrivePanel(restoredContext);
+    assert.equal(savedState.showGraphAlignmentBounds, true);
+    assert.equal(panelSettings.nodes.developer.fields.showGraphAlignmentBounds.value, true);
     assert.equal(savedState.velocityUnit, "rpm");
     assert.equal(savedState.positionUnit, "rad");
     assert.equal(savedState.temperatureUnit, "\u00b0F");
     assert.equal(savedState.fontSize, 26);
     assert.equal(panelSettings.nodes.appearance.fields.useNasalizationMonoNumeric, undefined);
+    let simulatedTime = 1000000;
+    Date.now = () => simulatedTime;
+    for (const [key, value] of [["manualMode", true], ["pitch1", "running"], ["simulate", true]]) {
+      panelSettings.actionHandler({ action: "update", payload: {
+        path: ["developer", key], input: typeof value === "boolean" ? "boolean" : "select", value,
+      }});
+    }
+    root.flush();
+    const animation = [...intervals.values()].find((timer) => timer.delay === 25);
+    assert.ok(animation, "animated status and graph samples must update every 25 ms");
+    button("DRIVE 1 previous page").props.onClick();
+    root.flush();
+    button("Graph DRIVE 1 MOTION POSITION").props.onClick();
+    root.flush();
+    assert.equal(button("Graph MOTION / POSITION on all drive quadrants"), undefined);
+    const charts = () => findAll(root.committed, (node) => node.type?.name === "ODriveChart");
+    assert.equal(charts()[0].props.title, "Position");
+    charts()[0].props.onTitleClick();
+    root.flush();
+    for (let tick = 0; tick < 20; tick++) {
+      simulatedTime += 25;
+      animation.tick();
+      root.flush();
+    }
+    assert.equal(charts().length, 4);
+    const smoothSamples = charts()[0].props.samples;
+    assert.equal(smoothSamples.length, 21);
+    assert.equal(new Set(smoothSamples.map((sample) => sample.values.pos_estimate)).size, 21);
+    for (let i = 1; i < smoothSamples.length; i++) {
+      assert.equal(smoothSamples[i].time - smoothSamples[i - 1].time, 25);
+      assert.ok(Math.abs(
+        smoothSamples[i].values.pos_estimate - smoothSamples[i - 1].values.pos_estimate,
+      ) < 0.06);
+    }
+    charts()[0].props.onTogglePause();
+    root.flush();
+    const pausedValue = charts()[0].props.value;
+    simulatedTime += 1000;
+    animation.tick();
+    root.flush();
+    assert.ok(charts().every((chart) => chart.props.paused && chart.props.now === 1000500));
+    assert.deepEqual(charts()[0].props.samples, smoothSamples);
+    assert.notEqual(charts()[0].props.value, pausedValue, "live readout must continue while paused");
+    charts()[2].props.onTogglePause();
+    root.flush();
+    simulatedTime += 25;
+    animation.tick();
+    root.flush();
+    assert.ok(charts().every((chart) => !chart.props.paused &&
+      chart.props.samples.at(-1).breakBefore));
+    simulatedTime = 1015000;
+    animation.tick();
+    root.flush();
+    assert.equal(charts()[0].props.samples[0].time, 1000000, "retain history for 15-second zoom");
+    simulatedTime += 25;
+    animation.tick();
+    root.flush();
+    assert.equal(charts()[0].props.samples[0].time, 1000025);
     cleanupRestored();
+    assert.equal(intervals.size, 0);
   } finally {
     dispatcher.current = null;
     Module._load = originalLoad;
     require.extensions[".ts"] = originalTs;
     require.extensions[".tsx"] = originalTsx;
     global.window = originalWindow;
+    Date.now = originalNow;
   }
 });
